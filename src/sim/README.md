@@ -71,14 +71,28 @@ transforms.
 - **Roll hardware** (`stabilisers.js`): bilge keels and fins, in the body
   roll moment. The yacht has both.
 
+Two scripts measure all this for any boat:
+
+```bash
+npm run stability -- yacht        # GZ curve, GM, IMO areas, roll period and damping
+npm run storm -- yacht            # 300 s on a 30 kt sea, stopped beam-on, 6 seeds
+npm run storm -- yacht --hold --seeds 8                     # held exactly beam-on
+npm run storm -- yacht --wind 45 --heading head --throttle 0.8
+npm run storm -- tug --long-crested                         # every wave from abeam
+```
+
+`scripts/storm.mjs` floats the boat on the game's sea rebuilt as a sum of
+Airy waves (the same spectrum, spreading, swell and choppiness as
+`water/fft.js`), so it runs in Node without a GPU.
+
 The yacht's own figures: GM about 1.2 m, roll period about 7 s, righting
 lever positive past 90° with the forecastle, saloon and bridge-deck house
-watertight. In a storm test (300 s on a Pierson-Moskowitz sea with
-Mitsuyasu spreading, 30 kt wind, Hs 5.5 m, held beam-on) it rolls 18-29°
-at most, RMS about 7°, and does not capsize. In a long-crested sea (every
-wave from abeam, a worst case a wind sea doesn't reach) the steepest wave
-groups can still knock it to 40-65°, and it comes back. At 45 kt (Hs 12 m)
-it makes 13-14 kt head to sea, rolling 21° at most.
+watertight. In a storm test (`npm run storm`: 300 s, 30 kt wind, Hs 5.5 m,
+held beam-on) it rolls 19-25° at most, RMS about 7°, and does not capsize.
+In a long-crested sea (every wave from abeam, a worst case a wind sea
+doesn't reach) the steepest wave groups knock it to 30-50°, and it comes
+back. At 45 kt (Hs 12 m) it rolls 29° at most held beam-on, and makes
+14 kt head to sea rolling 15° at most.
 
 ## Reference runs
 

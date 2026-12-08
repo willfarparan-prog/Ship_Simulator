@@ -8,7 +8,9 @@
     "build": "vite build",
     "preview": "vite preview",
     "reference": "node scripts/reference.mjs",
-    "reference:update": "node scripts/reference.mjs --update"
+    "reference:update": "node scripts/reference.mjs --update",
+    "storm": "node scripts/storm.mjs",
+    "stability": "node scripts/stability.mjs"
   },
   "dependencies": {
     "three": "^0.187.0"

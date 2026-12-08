@@ -663,7 +663,15 @@ export class FFTWaves {
     const L = this.L;
     for (let c = 0; c < NC; c++) {
       let sc = c === 0 ? s0 : c === 1 ? s1 : s2;
-      if (vel) sc *= this.invDt * Math.exp(-this.kc[c] * depth);
+      // The copies hold the sideways motion scaled by the choppiness, which
+      // sharpens the drawn crests; the water itself moves round orbits of the
+      // wave's own size, so take the choppiness back out of its velocity
+      // (the height, and so the vertical velocity, isn't scaled).
+      let sh = sc;
+      if (vel) {
+        sc *= this.invDt * Math.exp(-this.kc[c] * depth);
+        sh = this.chop[c] > 1e-3 ? sc / this.chop[c] : 0;
+      }
       if (sc === 0) continue;
       let u = x0 / L[c];
       u = (u - Math.floor(u)) * FFT_N;
@@ -692,9 +700,9 @@ export class FFTWaves {
       const bz = B[p00 + 1] * w00 + B[p10 + 1] * w10 + B[p01 + 1] * w01 + B[p11 + 1] * w11;
       const by = B[p00 + 2] * w00 + B[p10 + 2] * w10 + B[p01 + 2] * w01 + B[p11 + 2] * w11;
       if (vel) {
-        out.x += sc * (bx - ax);
+        out.x += sh * (bx - ax);
         out.y += sc * (by - ay);
-        out.z += sc * (bz - az);
+        out.z += sh * (bz - az);
       } else {
         out.x += sc * (ax + (bx - ax) * f);
         out.y += sc * (ay + (by - ay) * f);
