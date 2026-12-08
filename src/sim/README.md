@@ -10,7 +10,8 @@ way: anything that draws goes in `src/vessels/`, `src/water/` or `src/ui/`.
 | `vessel-sim.js` | `VesselSim`: rigid-body boat. Buoyancy pillars, drag, lift, yaw damping, wind, propeller/rudder or steerable thrust, wave forces, integration. | `UVesselSimComponent` (C++) |
 | `deck-water.js` | Water shipped on deck: flow over the gunwale and through the freeing ports in both directions, scupper drainage, level, weight. | part of the vessel component |
 | `systems.js` | Engines, fuel, telegraph, bow thruster, autopilot, anchor, lights (on/off only), horn, radio, alarms. Also the tables `SYSTEMS`, `TELEGRAPH`, `VHF_CHANNELS`. | `UVesselSystemsComponent` |
-| `hull-shape.js` | Hull shape maths: sections, deck and gunwale heights, buoyancy pillars (including watertight deckhouses, `hull.houses`), waterline points. | static helpers |
+| `hull-shape.js` | Hull shape maths: sections, deck and gunwale heights, buoyancy pillars (including watertight deckhouses and superstructure, `hull.houses`, and open-rail decks, `hull.rails`), waterline points. | static helpers |
+| `stabilisers.js` | Roll damping hardware: bilge keels (`physics.bilgeKeels`, quadratic in roll rate) and active fin stabilisers (`physics.fins`: lift with the square of the speed, plus a zero-speed flapping flow; the controller works against roll rate and heel within the fins' angle and rate limits). | part of the vessel component |
 | `test-sea.js` | `TestSea`: still water or regular Airy waves, from a formula. For the reference runs. | test fixture |
 | `scenarios.js` | The reference manoeuvres and the code that runs them. | automation tests |
 | `math.js` | The vector/quaternion types the core uses (from Three.js, maths only). | `FVector`, `FQuat` |
@@ -49,6 +50,35 @@ transforms.
 - Right-handed. Unreal is left-handed, Z up, centimetres. Convert in one
   place at the boundary: Unreal (X, Y, Z) cm = (-z, x, y) × 100, i.e.
   X north, Y east, Z up. Never convert inside the physics.
+
+## Stability and roll
+
+- **Buoyancy above the deck.** Hull pillars carry on above the deck where a
+  bulwark holds water (the deck water then presses down; the two cancel when
+  the deck is awash), stop at the deck under a house (the house's own
+  columns take over), and stop at the deck where `hull.rails(s)` says the
+  deck has only open rails, since the sea runs straight across those.
+- **Houses** (`hull.houses`): `{ x, z0, z1, top, base?, rows? }` in model
+  coordinates. `x` is a half-width or a function of s (a forecastle that
+  follows the hull's taper); `base` puts a house on top of another (a
+  bridge-deck house) instead of on the deck. No deck water stands inside a
+  deck-level house, and its sides are not gunwales.
+- **Wave forces.** The waves' horizontal pressure force (Froude–Krylov) acts
+  at the centre of the displaced water, below G. Its moment, together with
+  the tilt of the surface under the pillars, rolls a boat in a beam sea with
+  rho g V GM x slope; applied at G it would be rho g V BM x slope, two to
+  three times too much on a yacht.
+- **Roll hardware** (`stabilisers.js`): bilge keels and fins, in the body
+  roll moment. The yacht has both.
+
+The yacht's own figures: GM about 1.2 m, roll period about 7 s, righting
+lever positive past 90° with the forecastle, saloon and bridge-deck house
+watertight. In a storm test (300 s on a Pierson-Moskowitz sea with
+Mitsuyasu spreading, 30 kt wind, Hs 5.5 m, held beam-on) it rolls 18-29°
+at most, RMS about 7°, and does not capsize. In a long-crested sea (every
+wave from abeam, a worst case a wind sea doesn't reach) the steepest wave
+groups can still knock it to 40-65°, and it comes back. At 45 kt (Hs 12 m)
+it makes 13-14 kt head to sea, rolling 21° at most.
 
 ## Reference runs
 

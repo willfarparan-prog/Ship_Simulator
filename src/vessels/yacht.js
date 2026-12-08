@@ -43,6 +43,14 @@ const sOf = (z) => (z + L / 2) / L;
 export const yachtHull = {
   bulwark: (s) => (s < 0.3 ? 0.85 : 0), // bow bulwark; glass rails aft don't hold water
   drain: (s) => (s > S_SWIM - 0.01 ? 0.6 : 5), // the swim platform is open astern
+  rails: (s) => s > S_FWD, // side decks, aft deck, swim platform: glass rails, the sea runs across
+  // Watertight volumes above the main deck (physics): the forecastle, the
+  // main saloon under the upper deck, and the bridge-deck house on top.
+  houses: [
+    { x: (s) => yachtHull.halfWidth(s), z0: zOf(0), z1: zOf(S_FWD), top: DU, rows: 10 },
+    { x: 3.9, z0: zOf(S_FWD), z1: zOf(S_FWD) + 12, top: DU },
+    { x: 3.55, z0: -2, z1: 12.5, base: DU, top: DS - 0.35 },
+  ],
   L,
   B: 2 * HB,
   T: WL,
@@ -396,8 +404,10 @@ export const YACHT = {
   spawn: { x: 120, z: 40, heading: 95 },
   wake: { width: 9, life: 60, spread: 0.08, interval: 0.3 },
   physics: {
-    KG: 3.0,
-    kRoll: 0.36,
+    KG: 4.0, // three decks of superstructure over a 4.8 m hull: GM ~1.2 m, roll period ~7 s
+    kRoll: 0.4, // with the water the hull carries round as it rolls
+    bilgeKeels: { area: 3.5, r: 4.9, cd: 5 }, // each; r from G to the keel's edge
+    fins: { area: 2.8, arm: 4.5, maxAngle: 25, rate: 40, zeroSpeed: 2, damping: 0.3, hold: 0.4 }, // zero-speed stabilisers
     kPitch: 0.26,
     kYaw: 0.26,
     pillarsLong: 16,

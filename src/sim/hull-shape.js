@@ -141,29 +141,52 @@ export function gunwaleHeight(h, s) {
 }
 
 /**
- * Watertight deckhouses (hull.houses: [{ x, z0, z1, top }], model coords:
- * half-width x, from z0 to z1 along the hull, up to height top). They float
- * the boat once the deck goes under, which is most of a small ship's
- * stability at large angles of heel, and the sea can't stand on the deck
- * where they are.
+ * Watertight deckhouses and superstructure (hull.houses, model coords):
+ *   { x, z0, z1, top, base?, rows? }
+ * x is the half-width, a number or a function of s (a forecastle that follows
+ * the hull's own taper: x: hull.halfWidth); from z0 to z1 along the hull, up
+ * to height top. A house stands on the deck unless it has a base height: a
+ * bridge-deck house on top of a saloon. They float the boat once the deck
+ * goes under, which is most of a small ship's stability at large angles of
+ * heel, and the sea can't stand on the deck where they are.
  */
+export function houseHalfWidth(spec, hs, z) {
+  return typeof hs.x === 'function' ? hs.x((z + spec.L / 2) / spec.L) : hs.x;
+}
+
+/** The house standing on the deck at (x, z), if any. */
 export function inHouse(spec, x, z) {
-  for (const hs of spec.houses ?? []) if (Math.abs(x) < hs.x && z > hs.z0 && z < hs.z1) return hs;
+  for (const hs of spec.houses ?? []) {
+    if (hs.base != null || z <= hs.z0 || z >= hs.z1) continue;
+    if (Math.abs(x) < houseHalfWidth(spec, hs, z)) return hs;
+  }
   return null;
 }
 
-/** Buoyancy columns from the deck up to the top of each deckhouse. */
+/**
+ * Open rails instead of a bulwark at station s (hull.rails(s) true): the sea
+ * runs straight across that deck, so the hull floats only up to the deck
+ * there and no water stands on it beyond what the scuppers are draining.
+ */
+export function openRails(spec, s) {
+  return typeof spec.rails === 'function' ? !!spec.rails(s) : !!spec.rails;
+}
+
+/** Buoyancy columns from the deck (or the house's base) up to its top. */
 export function buildHousePillars(spec, nx = 4, nz = 6) {
   const out = [];
   for (const hs of spec.houses ?? []) {
-    const dx = (2 * hs.x) / nx;
-    const dz = (hs.z1 - hs.z0) / nz;
-    for (let k = 0; k < nz; k++) {
+    const rows = hs.rows ?? nz;
+    const dz = (hs.z1 - hs.z0) / rows;
+    for (let k = 0; k < rows; k++) {
       const z = hs.z0 + (k + 0.5) * dz;
       const s = (z + spec.L / 2) / spec.L;
+      const hx = houseHalfWidth(spec, hs, z);
+      if (hx < 0.05) continue;
+      const dx = (2 * hx) / nx;
       for (let j = 0; j < nx; j++) {
-        const x = -hs.x + (j + 0.5) * dx;
-        const y = deckHeight(spec, s, x);
+        const x = -hx + (j + 0.5) * dx;
+        const y = hs.base ?? deckHeight(spec, s, x);
         if (hs.top > y) out.push({ x, y, z, area: dx * dz, top: hs.top, house: true });
       }
     }

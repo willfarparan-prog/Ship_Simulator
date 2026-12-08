@@ -101,7 +101,9 @@ export class DeckWaterSim {
         if (hw < 0.1) continue;
         // Edge length for this point (along the sheer).
         const seg = h.L / NE;
-        edges.push(this.edge(side * hw, s, -h.L / 2 + s * h.L, seg));
+        const z = -h.L / 2 + s * h.L;
+        if (inHouse(h, side * hw * 0.97, z)) continue; // the house side, not a gunwale
+        edges.push(this.edge(side * hw, s, z, seg));
       }
     }
     const hwT = h.halfWidth(1);

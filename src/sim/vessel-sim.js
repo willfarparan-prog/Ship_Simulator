@@ -1,7 +1,8 @@
 import { Vector3, Quaternion, Euler, MathUtils } from './math.js';
-import { buildPillars, buildHousePillars, waterlinePoints, inHouse } from './hull-shape.js';
+import { buildPillars, buildHousePillars, waterlinePoints, inHouse, openRails } from './hull-shape.js';
 import { DeckWaterSim } from './deck-water.js';
 import { Systems, thrusterForce } from './systems.js';
+import { Stabilisers } from './stabilisers.js';
 
 // ---------------------------------------------------------------------------
 // Rigid-body boat on the sea: the simulation only, nothing drawn. The model,
@@ -60,6 +61,7 @@ const _parts = { wake: 0 };
 const _f = new Vector3();
 const _t = new Vector3();
 const _w = new Vector3();
+const _b = new Vector3();
 const _qInv = new Quaternion();
 const _dq = new Quaternion();
 const _o = { x: 0, y: 0, z: 0 };
@@ -132,8 +134,9 @@ export class VesselSim {
         // presses down on the deck (deck-water.js); the two cancel when the
         // deck is awash, and the boat loses buoyancy only to water standing
         // on deck higher than the sea outside. Under a deckhouse the house
-        // columns take over at the deck.
-        len: pl.house || inHouse(hull, pl.x, pl.z) ? pl.top - pl.y : pl.top - pl.y + ABOVE_DECK,
+        // columns take over at the deck; where the deck has only open rails
+        // the sea runs straight across it, so the hull floats only to the deck.
+        len: pl.house || inHouse(hull, pl.x, pl.z) || openRails(hull, (pl.z + hull.L / 2) / hull.L) ? pl.top - pl.y : pl.top - pl.y + ABOVE_DECK,
         damp: 2 * (p.heaveDamping ?? 0.35) * Math.sqrt(RHO * G * pl.area * mi),
         water: 0,
         vy: 0, // how fast the surface here is rising (m/s)
@@ -186,6 +189,7 @@ export class VesselSim {
 
 
     this.deckWater = new DeckWaterSim(this);
+    this.stabilisers = new Stabilisers(this); // bilge keels, fin stabilisers
     this.systems = new Systems(this); // engines, autopilot, anchor, lights...
   }
 
@@ -201,6 +205,7 @@ export class VesselSim {
     this._orbOk = false;
     for (const pl of this.pillars) pl.vy = 0;
     this.deckWater?.reset();
+    if (this.stabilisers) this.stabilisers.angle = 0;
     this.systems?.moved();
     this.sampleWater();
     this.wetFrac0 = this.wettedFraction();
@@ -295,6 +300,7 @@ export class VesselSim {
     this.sampleWater(dt);
     this.sampleFlow(dt);
     this.deckWater.update(dt);
+    this.stabilisers.update(dt);
     const n = Math.max(1, Math.round(dt / (TICK / SUBSTEPS)));
     const h = dt / n;
     for (let i = 0; i < n; i++) this.substep(h);
@@ -347,6 +353,7 @@ export class VesselSim {
     // --- Buoyancy -----------------------------------------------------------
     let wetArea = 0;
     let wetVol = 0;
+    const B = _b.set(0, 0, 0); // centre of the displaced water (world, from G) x volume
     for (const pl of this.pillars) {
       _r.copy(pl.r).applyQuaternion(q);
       const depth = pl.water - (this.pos.y + _r.y);
@@ -363,6 +370,7 @@ export class VesselSim {
       _r.copy(pl.r);
       _r.y += d * 0.5;
       _r.applyQuaternion(q);
+      B.addScaledVector(_r, pl.area * d);
       F.y += fy;
       Tq.x += -_r.z * fy;
       Tq.z += _r.x * fy;
@@ -378,9 +386,21 @@ export class VesselSim {
       Tq.x += -_r.z * fy;
       Tq.z += _r.x * fy;
     }
-    // Passing waves push the hull with the pressure that drives the water.
-    F.x += RHO * wetVol * this.waterAcc.x;
-    F.z += RHO * wetVol * this.waterAcc.z;
+    // Passing waves push the hull with the pressure that drives the water,
+    // at the centre of the water it displaces, which lies below G. Its
+    // moment there heels the hull against the tilt of the wave surface, so
+    // a beam sea rolls the boat with rho g V GM x slope, not rho g V BM x
+    // slope as the pillars alone would.
+    if (wetVol > 0) {
+      const fx = RHO * wetVol * this.waterAcc.x;
+      const fz = RHO * wetVol * this.waterAcc.z;
+      B.multiplyScalar(1 / wetVol);
+      F.x += fx;
+      F.z += fz;
+      Tq.x += B.y * fz;
+      Tq.y += B.z * fx - B.x * fz;
+      Tq.z += -B.y * fx;
+    }
 
     // --- Hydrodynamic forces in the body frame ------------------------------
     const FB = _f.set(0, 0, 0);
@@ -396,6 +416,7 @@ export class VesselSim {
     TB.y += -(this.cR * Math.abs(u) * r + this.kR2 * r * Math.abs(r)) * wet;
     TB.x += -this.I.x * (p.pitchDamping ?? 0.15) * this.omega.x * wet;
     TB.z += -this.I.z * (p.rollDamping ?? 0.15) * this.omega.z * wet;
+    TB.z += this.stabilisers.rollMoment(Math.max(u, 0), this.omega.z) * wet;
 
     // --- Wind -----------------------------------------------------------------
     const op = this.ocean.params;
