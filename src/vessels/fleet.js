@@ -14,7 +14,8 @@ import { YACHT } from './yacht.js';
 //              (x starboard, y up from keel baseline, bow toward -Z) and
 //              returns the moving parts { spinners, steerers, props }
 //   physics  - mass distribution, propulsion and handling
-//   eye      - bridge / helm camera position
+//   eye      - bridge / helm camera position (a cockpit layout in
+//              cockpit/layouts.js may move it to its helm seat)
 // Mass is not set by hand: it comes from the hull volume at its draft.
 // ---------------------------------------------------------------------------
 
@@ -715,30 +716,7 @@ function buildSpeedboat(g, h) {
   rbox(g, 1.8, 0.08, 0.64, 0.03, TEAL, 0, SOLE + 0.4, 3.82, SEAT);
   rbox(g, 1.78, 0.5, 0.16, 0.06, 0xffffff, 0, SOLE + 0.42, 4.1, SEAT);
 
-  // Dash with gauges, wheel and throttles.
-  const dashTop = dz(0.4) + 0.08;
-  rbox(g, 1.82, dashTop - SOLE, 0.48, 0.1, 0x161616, 0, SOLE, 0.32, { roughness: 0.35, metalness: 0.2 });
-  for (const gx of [0.25, 0.45, 0.65, -0.3, -0.5]) {
-    cyl(g, 0.055, 0.03, 0x0c0c0c, gx, dashTop - 0.2, 0.57, 'z', CHROME, 12);
-    cyl(g, 0.045, 0.01, 0xffffff, gx, dashTop - 0.2, 0.59, 'z', { emissive: 0x7fd4ff, emissiveIntensity: 0.4 }, 12);
-  }
-  const wheel = new THREE.Group();
-  wheel.position.set(0.44, dashTop - 0.06, 0.78);
-  wheel.rotation.x = -0.55;
-  add(wheel, new THREE.TorusGeometry(0.17, 0.018, 8, 28), mat(0xd8d8d8, CHROME));
-  cyl(wheel, 0.03, 0.12, 0x222222, 0, 0, 0, 'z', CHROME);
-  for (let k = 0; k < 3; k++) {
-    const sp = box(wheel, 0.015, 0.17, 0.015, 0xd8d8d8, 0, 0, 0, CHROME);
-    sp.position.set(0, 0, 0);
-    sp.geometry.translate(0, 0.085, 0);
-    sp.rotation.z = (k * Math.PI * 2) / 3;
-  }
-  g.add(wheel);
-  for (const tx of [0.06, 0.16]) {
-    const lv = cyl(g, 0.018, 0.26, 0xd8d8d8, tx, dashTop + 0.04, 0.6, 'y', CHROME);
-    lv.rotation.x = 0.4;
-    sphere(g, 0.04, 0x111111, tx, dashTop + 0.16, 0.66, GLOSS, 8);
-  }
+  // The dash, its instruments, wheel and throttles: cockpit/layouts.js.
 
   // Wraparound windscreen on the deck just ahead of the cockpit, with a chrome frame.
   const arc = [];

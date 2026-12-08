@@ -612,6 +612,7 @@ function frame() {
   renderer.render(scene, camera);
   updateHud(dt, waterH);
   bridge.update(dt, { vessel: active, mode: rig.mode, world: mapWorld(), ocean, sky, waypoint });
+  active.cockpit.update(dt, { ocean, sky, world: mapWorld(), bridge, inside: rig.mode === 'bridge', daylight });
   // The console has its own chart; the minimap and key help make way for it.
   const consoleUp = bridge.visibleFor(rig.mode);
   minimap.visible = settings.minimap && !consoleUp;

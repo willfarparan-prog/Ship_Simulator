@@ -4,6 +4,7 @@ import { mergeByMaterial } from './parts.js';
 import { Wake } from './wake.js';
 import { DeckWaterView } from './deckwater.js';
 import { VesselSim } from '../sim/vessel-sim.js';
+import { Cockpit } from '../cockpit/cockpit.js';
 
 // ---------------------------------------------------------------------------
 // A boat as the game shows it: the physics of sim/vessel-sim.js (which this
@@ -90,6 +91,10 @@ export class Vessel extends VesselSim {
 
     this.wake = new Wake(def.wake);
     this.deckWaterView = new DeckWaterView(this.deckWater, this, model);
+    // Working helm: consoles, live instruments, moving controls (built after
+    // the outline was measured, so it doesn't change the physics). May move
+    // the eye point to the helm seat.
+    this.cockpit = new Cockpit(this);
 
     // Poses for drawing between ticks (see above).
     this.prevPos = new THREE.Vector3();

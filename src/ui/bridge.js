@@ -876,6 +876,31 @@ export class Bridge {
     text(c, 'H UP', w - 6, 10, 9, '#8fe0a8', 'right');
   }
 
+  /**
+   * Draw the radar or the chart into another canvas ({ ctx, w, h, dpr }),
+   * at the console's range: the cockpit's radar and chart screens use this.
+   */
+  renderScope(g, ctx, mode = 'radar', sweep = this.sweep) {
+    if (!this.v) return;
+    const own = this.radar;
+    const ownSweep = this.sweep;
+    this.radar = g;
+    this.sweep = sweep;
+    try {
+      if (mode === 'chart') this.drawChartView(ctx);
+      else this.drawRadar(ctx);
+    } finally {
+      this.radar = own;
+      this.sweep = ownSweep;
+    }
+  }
+
+  /** The radar's range and ring spacing, nautical miles. */
+  scopeInfo() {
+    const range = RANGES[this.rangeIdx];
+    return { range, rings: RINGS[range] };
+  }
+
   drawChartView(ctx) {
     const g = this.radar;
     const v = this.v;

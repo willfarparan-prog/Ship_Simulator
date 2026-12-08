@@ -282,8 +282,7 @@ export function buildYacht(g, h) {
   const pod = add(g, loft(rings), new THREE.MeshStandardMaterial({ color: 0x07090b, roughness: 0.05, metalness: 0.85, transparent: true, opacity: 0.8, side: THREE.DoubleSide, depthWrite: false }));
   pod.userData.noShadow = true;
   tube(g, rings[0], 0.05, CHAMP, PAINT, { closed: true });
-  // Helm console inside, so the bridge view has something under the windows.
-  rbox(g, 3.2, 1.0, 0.8, 0.15, 0x16181b, 0, DU, -5.9, GLOSS);
+  // The helm console inside is built with the cockpit (cockpit/layouts.js).
   for (const sx of [-1, 1]) navLight(g, sx * 3.66, DU + 1.9, -3.2, sx > 0 ? 0x22ff55 : 0xff2a2a, 0.1);
   // Glass rails from the bow bulwark along both sides and across the aft deck.
   const deckY = (s) => (s < S_FWD ? topY(s) : DU);

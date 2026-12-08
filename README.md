@@ -62,7 +62,7 @@ Esc pauses and opens the menu. Settings are saved in the browser.
 | Steer | A / D (ships hold the wheel where you leave it; the go-fast boat self-centres) |
 | Centre the wheel / All stop | X / Z |
 | Right a capsized boat | R (also refuels and restarts the engines) |
-| Bridge console on / off | B (on by default in bridge view) |
+| On-screen console on / off | B (on by default in bridge view) |
 | Start / stop engines | I, or each engine's button on the console |
 | Bow thruster | Q / E (hold) on the container ship and the yacht |
 | Autopilot | T: off → hold heading → steer for the waypoint; [ / ] course −1° / +1°, with Shift 10°. A / D takes over by hand |
@@ -75,9 +75,20 @@ Esc pauses and opens the menu. Settings are saved in the browser.
 | Pause menu and graphics settings | Esc (or P) |
 | Free camera | W A S D, Space / Q up and down, Shift fast |
 
-### The bridge
+### The helm
 
-In bridge view (V) a console along the bottom carries what the skipper works from the helm. Every control is live and clickable as well as on the keyboard.
+In bridge view (V) you sit at the boat's own helm, which works like the real thing: its instruments show the boat's state live and its controls move with yours. Each is modelled on what boats like it carry. Press B to put the on-screen console away and use only the instruments in front of you; drag to look round (the ships' analog repeaters hang over the windows).
+
+- **Tug** (ASD harbour tug): a low forward console with radar and ECDIS set into it, a gyro repeater between the port and starboard azimuth indicators (which way each thruster pushes, and its RPM), autopilot and VHF; the two azimuth control heads beside the master's chair turn to the thrust direction and lean with the power; LED repeaters for heading, speed, depth and wind along the top of the front windows.
+- **Tanker and container ship** (integrated bridge): ECDIS and radar to port, the steering stand in the middle (a small follow-up wheel whose angle is the rudder ordered, rudder angle and rate-of-turn indicators, autopilot, shaft RPM, speed log), the telegraph lever over its plate of orders, the conning display, depth sounder and alarm panel to starboard, a bow thruster lever on the container ship, two VHF sets, pilot chairs, and an overhead row of analog repeaters (rudder, rate of turn, RPM, gyro, log, wind, ship's clock).
+- **Go-fast**: white-faced, chrome-ringed gauges over the sport wheel (twin tachometers, a 100 mph speedometer, fuel, oil pressure, water temperature, volts), a 16" chart display, a 12" engine page in the style of Mercury VesselView, a lit rocker-switch panel, compass, and twin throttles that follow the throttle.
+- **Yacht** (glass bridge): three 24" displays (ECDIS, conning, radar), engine and depth pages, autopilot, VHF, a wood-rimmed wheel, electronic engine levers and a thruster joystick.
+
+The displays dim at night and the LCDs switch to their amber night lighting. All of it is in `src/cockpit/`: `layouts.js` places each boat's consoles and controls, `draw.js` draws the faces, `cockpit.js` builds and runs them (the drawing only reads the simulation).
+
+### The console
+
+In bridge view a console along the bottom of the screen also carries what the skipper works from the helm. Every control is live and clickable as well as on the keyboard.
 
 - **Engines**: a throttle lever (drag it) or, on the two ships, an engine-order telegraph from Full astern to Nav full (click an order) with the answer pointer showing where the engine actually is. RPM gauges for each engine, start and stop buttons (ship diesels take 8 s to start, outboards a second), and fuel aboard with the burn and hours left. Fuel burns with the cube of the load, and the engines stop when it runs out. A twin-engine boat on one engine pulls toward the dead one.
 - **Steering**: rudder-angle indicator with the helm order (the triangle) and the actual angle (the needle), helm-order buttons (port or starboard 10° and 20°, midships), a wheel you can drag. The tug shows its two azimuth pods and which way they push. The container ship and the yacht have a bow thruster, which only works below about 5 kt.

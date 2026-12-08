@@ -19,6 +19,7 @@ export class CameraRig {
     this.zoom = 1;
     this.lookYaw = 0; // bridge view
     this.lookPitch = -0.05;
+    this.pitchFromHelm = true;
     this.dragging = false;
     this.snap = true;
 
@@ -53,6 +54,7 @@ export class CameraRig {
     this.orbitYaw = 0;
     this.lookYaw = 0;
     this.lookPitch = -0.05;
+    this.pitchFromHelm = true;
   }
 
   update(dt, vessel, ocean, origin) {
@@ -61,6 +63,11 @@ export class CameraRig {
     vessel.body.updateMatrixWorld();
 
     if (this.mode === 'bridge') {
+      // Each helm looks down a little at its instruments (cockpit/layouts.js).
+      if (this.pitchFromHelm) {
+        this.lookPitch = vessel.cockpit?.pitch ?? -0.05;
+        this.pitchFromHelm = false;
+      }
       cam.position.copy(vessel.eye).applyMatrix4(vessel.model.matrixWorld);
       _e.set(this.lookPitch, this.lookYaw, 0);
       cam.quaternion.copy(vessel.body.quaternion).multiply(_q.setFromEuler(_e));
