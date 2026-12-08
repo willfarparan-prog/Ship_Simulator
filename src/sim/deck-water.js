@@ -1,16 +1,26 @@
 import { Vector3, Matrix4 } from './math.js';
-import { deckHeight, gunwaleHeight } from './hull-shape.js';
+import { deckHeight, gunwaleHeight, inHouse } from './hull-shape.js';
 
 // ---------------------------------------------------------------------------
 // Water shipped on deck ("green water").
 //
-// The sea only gets in over the gunwale. Along both sides and across the
-// transom the sea is checked against the gunwale top; where a wave stands
-// higher, water pours in like over a weir: q = 0.45 * sqrt(2g) * h^1.5 per
-// metre of edge, h being how far the sea is over the edge. It drains out
-// through the freeing ports or scuppers (an exponential with the hull's
-// `drain` time) and spills back over the side wherever it stands higher
-// than the gunwale itself.
+// Along both sides and across the transom, at points on the gunwale, the
+// sea outside is compared with the water on deck, both ways:
+//   over the gunwale  a weir: q = 0.45 * sqrt(2g) * H^1.5 per metre of
+//                     edge, H being how far the higher side stands over the
+//                     gunwale top. When the lower side is above the top too,
+//                     the weir is drowned and passes less (Villemonte:
+//                     x (1 - r^1.5)^0.385, r = low head / high head), so
+//                     water only runs in while the sea stands higher than
+//                     the water already on deck, and runs back out when the
+//                     sea falls away below it.
+//   freeing ports     openings at deck level in a bulwark (hull.ports m^2
+//                     per metre of bulwark, 0.07 by default, the Load Line
+//                     minimum): Q = 0.6 * A * sqrt(2g * dh), in or out,
+//                     dh = difference of the two water levels above the sill.
+// Scuppers drain the deck as well (an exponential with the hull's `drain`
+// time), but only on the sides where the sea outside is lower than the
+// water on deck.
 //
 // The water on deck lies level in the world, so it runs to the low side as
 // the boat rolls and pitches: its level is found each frame so the volume
@@ -70,6 +80,7 @@ export class DeckWaterSim {
         });
         const xc = ((f0 + f1) / 2) * hw;
         const zc = -h.L / 2 + sc * h.L;
+        if (inHouse(h, xc, zc)) continue; // the deckhouse stands here
         const floor = this.floorAt(sc, xc, zc);
         const area = ((s1 - s0) * h.L * (2 * hw)) / NX;
         const top = gunwaleHeight(h, sc);
@@ -90,7 +101,7 @@ export class DeckWaterSim {
         if (hw < 0.1) continue;
         // Edge length for this point (along the sheer).
         const seg = h.L / NE;
-        edges.push({ x: side * hw, y: gunwaleHeight(h, s), z: -h.L / 2 + s * h.L, len: seg });
+        edges.push(this.edge(side * hw, s, -h.L / 2 + s * h.L, seg));
       }
     }
     const hwT = h.halfWidth(1);
@@ -98,10 +109,20 @@ export class DeckWaterSim {
       const n = 6;
       for (let k = 0; k < n; k++) {
         const x = -hwT + ((k + 0.5) * 2 * hwT) / n;
-        edges.push({ x, y: gunwaleHeight(h, 1), z: h.L / 2, len: (2 * hwT) / n });
+        edges.push(this.edge(x, 1, h.L / 2, (2 * hwT) / n));
       }
     }
     this.edges = edges;
+  }
+
+  /** A point on the gunwale: its top, the deck at its foot, and its ports. */
+  edge(x, s, z, len) {
+    const h = this.h;
+    const top = gunwaleHeight(h, s);
+    const sill = this.floorAt(s, x * 0.97, z);
+    const bulwark = h.bulwark ? h.bulwark(s) : 0;
+    const ports = bulwark > 0 ? (typeof h.ports === 'function' ? h.ports(s) : (h.ports ?? 0.07)) * len : 0;
+    return { x, y: top, z, len, sillY: sill, ports, sea: 0 };
   }
 
   floorAt(s, x, z) {
@@ -142,22 +163,45 @@ export class DeckWaterSim {
       if (c.wy < lo) lo = c.wy;
     }
 
-    // In over the gunwale, back out where the water on deck stands higher.
+    // Exchange with the sea at each gunwale point (+ = onto the deck).
+    const hi = this.level; // -Infinity when dry
+    const weirK = 0.45 * Math.sqrt(2 * G);
+    let qnet = 0;
     let qin = 0;
-    let qspill = 0;
+    let lower = 0; // gunwale points where the sea is below the water on deck
     for (const ed of this.edges) {
       const w = this.toWorld(ed.x, ed.y, ed.z);
-      const sea = ocean.sampleHeight(w.x, w.z, _parts);
-      if (sea > w.y) qin += 0.45 * Math.sqrt(2 * G) * (sea - w.y) ** 1.5 * ed.len;
-      else if (this.level > w.y) qspill += 0.45 * Math.sqrt(2 * G) * Math.min(this.level - w.y, 1) ** 1.5 * ed.len;
+      const top = w.y;
+      const hs = ocean.sampleHeight(w.x, w.z, _parts);
+      ed.sea = hs;
+      if (hs < hi) lower++;
+      let q = 0;
+      // Over the gunwale top.
+      const up = Math.max(hs, hi);
+      if (up > top) {
+        const H = up - top;
+        const dn = Math.min(hs, hi);
+        const r = dn > top ? (dn - top) / H : 0;
+        q += (hs >= hi ? 1 : -1) * weirK * H ** 1.5 * ed.len * (1 - r ** 1.5) ** 0.385;
+      }
+      // Through the freeing ports at the foot of a bulwark.
+      if (ed.ports > 0) {
+        const sill = this.toWorld(ed.x, ed.sillY, ed.z).y;
+        const a = Math.max(hs, sill);
+        const b = Math.max(hi, sill);
+        if (a !== b) q += Math.sign(a - b) * 0.6 * ed.ports * Math.sqrt(2 * G * Math.abs(a - b));
+      }
+      qnet += q;
+      if (q > 0) qin += q;
     }
     this.inflow = qin;
-    // Out through the freeing ports, faster where the deck is open.
+    // Scuppers, where the sea outside is lower than the water on deck.
     let qdrain = 0;
-    if (Number.isFinite(this.level)) {
-      for (const c of this.cells) if (this.level > c.wy) qdrain += (c.area * (this.level - c.wy)) / c.tau;
+    if (Number.isFinite(hi) && lower > 0) {
+      for (const c of this.cells) if (hi > c.wy) qdrain += (c.area * (hi - c.wy)) / c.tau;
+      qdrain *= lower / this.edges.length;
     }
-    this.volume += (qin - qspill - qdrain) * dt;
+    this.volume += (qnet - qdrain) * dt;
     this.volume = Math.min(Math.max(this.volume, 0), this.capacity);
     if (this.volume < 0.005) {
       this.volume = 0;

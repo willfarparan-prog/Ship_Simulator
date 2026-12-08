@@ -8,9 +8,9 @@ way: anything that draws goes in `src/vessels/`, `src/water/` or `src/ui/`.
 | File | What it is | Unreal counterpart (planned) |
 |---|---|---|
 | `vessel-sim.js` | `VesselSim`: rigid-body boat. Buoyancy pillars, drag, lift, yaw damping, wind, propeller/rudder or steerable thrust, wave forces, integration. | `UVesselSimComponent` (C++) |
-| `deck-water.js` | Water shipped over the gunwale: inflow, drainage, level, weight. | part of the vessel component |
+| `deck-water.js` | Water shipped on deck: flow over the gunwale and through the freeing ports in both directions, scupper drainage, level, weight. | part of the vessel component |
 | `systems.js` | Engines, fuel, telegraph, bow thruster, autopilot, anchor, lights (on/off only), horn, radio, alarms. Also the tables `SYSTEMS`, `TELEGRAPH`, `VHF_CHANNELS`. | `UVesselSystemsComponent` |
-| `hull-shape.js` | Hull shape maths: sections, deck and gunwale heights, buoyancy pillars, waterline points. | static helpers |
+| `hull-shape.js` | Hull shape maths: sections, deck and gunwale heights, buoyancy pillars (including watertight deckhouses, `hull.houses`), waterline points. | static helpers |
 | `test-sea.js` | `TestSea`: still water or regular Airy waves, from a formula. For the reference runs. | test fixture |
 | `scenarios.js` | The reference manoeuvres and the code that runs them. | automation tests |
 | `math.js` | The vector/quaternion types the core uses (from Three.js, maths only). | `FVector`, `FQuat` |

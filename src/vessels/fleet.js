@@ -175,6 +175,9 @@ const tugHull = {
   // Bulwark all round (top above the deck edge), freeing ports to drain it.
   bulwark: () => 1.0,
   drain: 8,
+  // The main deckhouse is watertight: it floats the tug when the deck goes
+  // under (see buildTug: 8.8 x 12 m, from the deck to 8.25 m).
+  houses: [{ x: 4.4, z0: -6.5, z1: 5.5, top: 8.25 }],
   L: 32,
   B: 12,
   T: 4.2,

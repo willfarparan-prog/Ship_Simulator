@@ -1,5 +1,5 @@
 import { Vector3, Quaternion, Euler, MathUtils } from './math.js';
-import { buildPillars, waterlinePoints } from './hull-shape.js';
+import { buildPillars, buildHousePillars, waterlinePoints, inHouse } from './hull-shape.js';
 import { DeckWaterSim } from './deck-water.js';
 import { Systems, thrusterForce } from './systems.js';
 
@@ -65,6 +65,7 @@ const _dq = new Quaternion();
 const _o = { x: 0, y: 0, z: 0 };
 const _c = { x: 0, z: 0 };
 const RHO_AIR = 1.225;
+const ABOVE_DECK = 30; // m, see the pillars' len
 
 export class VesselSim {
   /**
@@ -119,16 +120,25 @@ export class VesselSim {
     this._cap = { ax: 0, az: 0, bx: 0, bz: 0, r: hull.B / 2 };
 
     // Pillars relative to the centre of gravity, with critical-ish damping.
-    this.pillars = pillars.map((pl) => {
+    // Deckhouse columns come last; they only reach the water once the deck
+    // is under, and don't count in the hull's wetted area.
+    this.pillars = [...pillars, ...buildHousePillars(hull)].map((pl) => {
       const mi = (m * pl.area) / area;
       return {
         r: new Vector3(pl.x, pl.y, pl.z).sub(this.cg),
         area: pl.area,
-        len: pl.top - pl.y,
+        // How far up the column the sea pushes. Above the deck too: there
+        // the sea outside presses on the bottom while the water on deck
+        // presses down on the deck (deck-water.js); the two cancel when the
+        // deck is awash, and the boat loses buoyancy only to water standing
+        // on deck higher than the sea outside. Under a deckhouse the house
+        // columns take over at the deck.
+        len: pl.house || inHouse(hull, pl.x, pl.z) ? pl.top - pl.y : pl.top - pl.y + ABOVE_DECK,
         damp: 2 * (p.heaveDamping ?? 0.35) * Math.sqrt(RHO * G * pl.area * mi),
         water: 0,
         vy: 0, // how fast the surface here is rising (m/s)
         wakeAvg: 0, // running average of the wake here (see sampleWater)
+        house: !!pl.house,
       };
     });
 
@@ -257,6 +267,7 @@ export class VesselSim {
   wettedFraction() {
     let wet = 0;
     for (const pl of this.pillars) {
+      if (pl.house) continue;
       _r.copy(pl.r).applyQuaternion(this.q).add(this.pos);
       if (pl.water > _r.y) wet += pl.area;
     }
@@ -341,7 +352,7 @@ export class VesselSim {
       const depth = pl.water - (this.pos.y + _r.y);
       if (depth <= 0) continue;
       const d = Math.min(depth, pl.len);
-      wetArea += pl.area;
+      if (!pl.house) wetArea += pl.area;
       wetVol += pl.area * d;
       // vertical velocity of this point (v + omega x r), against the surface's
       const vy = this.vel.y + (omegaW.z * _r.x - omegaW.x * _r.z) - pl.vy;

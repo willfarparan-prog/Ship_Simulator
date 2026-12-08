@@ -139,3 +139,34 @@ export function gunwaleHeight(h, s) {
   const b = h.bulwark ? h.bulwark(s) : 0;
   return h.deck(s) + (b > 0 ? b - 0.05 : 0);
 }
+
+/**
+ * Watertight deckhouses (hull.houses: [{ x, z0, z1, top }], model coords:
+ * half-width x, from z0 to z1 along the hull, up to height top). They float
+ * the boat once the deck goes under, which is most of a small ship's
+ * stability at large angles of heel, and the sea can't stand on the deck
+ * where they are.
+ */
+export function inHouse(spec, x, z) {
+  for (const hs of spec.houses ?? []) if (Math.abs(x) < hs.x && z > hs.z0 && z < hs.z1) return hs;
+  return null;
+}
+
+/** Buoyancy columns from the deck up to the top of each deckhouse. */
+export function buildHousePillars(spec, nx = 4, nz = 6) {
+  const out = [];
+  for (const hs of spec.houses ?? []) {
+    const dx = (2 * hs.x) / nx;
+    const dz = (hs.z1 - hs.z0) / nz;
+    for (let k = 0; k < nz; k++) {
+      const z = hs.z0 + (k + 0.5) * dz;
+      const s = (z + spec.L / 2) / spec.L;
+      for (let j = 0; j < nx; j++) {
+        const x = -hs.x + (j + 0.5) * dx;
+        const y = deckHeight(spec, s, x);
+        if (hs.top > y) out.push({ x, y, z, area: dx * dz, top: hs.top, house: true });
+      }
+    }
+  }
+  return out;
+}
