@@ -20,6 +20,7 @@ const LABELS = {
   resolution: (v) => (v === 'auto' ? 'Auto' : `${v}%`),
   shadows: (v) => v[0].toUpperCase() + v.slice(1),
   preset: (v) => v[0].toUpperCase() + v.slice(1),
+  traffic: (v) => v[0].toUpperCase() + v.slice(1),
 };
 
 const TOGGLES = [
@@ -154,6 +155,7 @@ export class Menu {
       row('drawKm', 'Draw distance', OPTIONS.drawKm) +
       row('resolution', 'Resolution', OPTIONS.resolution) +
       row('shadows', 'Shadows', OPTIONS.shadows) +
+      row('traffic', 'AI traffic<small>Ships and boats keeping the Rules of the Road</small>', OPTIONS.traffic) +
       TOGGLES.map(
         ([key, title, sub]) => `
         <div class="set-row" data-key="${key}">

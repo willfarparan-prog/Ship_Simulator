@@ -12,6 +12,7 @@
     "storm": "node scripts/storm.mjs",
     "stability": "node scripts/stability.mjs",
     "missions": "node scripts/missions.mjs",
+    "traffic": "node scripts/traffic.mjs",
     "shallow": "node scripts/shallow.mjs"
   },
   "dependencies": {

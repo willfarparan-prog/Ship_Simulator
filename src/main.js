@@ -29,6 +29,11 @@ import { MISSIONS } from './missions/index.js';
 import { MissionUI } from './ui/missions.js';
 import { PierView } from './world/piers.js';
 import { Ropes } from './world/ropes.js';
+import { Traffic, TRAFFIC_TYPES } from './sim/traffic.js';
+import { STATUS } from './sim/colregs.js';
+import { ROUTES, inChannel } from './world/traffic-routes.js';
+import { TrafficView } from './world/traffic-view.js';
+import { Horn } from './ui/bridge.js';
 import { chartedDepth } from './world/channels.js';
 
 const KT = 0.514444; // m/s per knot
@@ -132,6 +137,110 @@ const vessels = FLEET.map((def) => {
 let active = vessels[0];
 // Every hull can feel every other one passing close (sim/shallow.js).
 for (const v of vessels) v.neighbours = vessels;
+
+// --- AI traffic -------------------------------------------------------------------
+// Ships and boats on the lanes round you, keeping the Rules of the Road
+// (sim/traffic.js, sim/colregs.js). Cheap: a point model each, thinking
+// once a second, drawn as one instanced mesh per kind of ship.
+
+const traffic = new Traffic({
+  routes: ROUTES,
+  inChannel,
+  env: {
+    isClear: (x, z, r) => !land.isLand(x, z) && land.distanceToCoast(x, z, r) >= r && !nearPier(x, z, r),
+    depth: (x, z) => ocean.depthAt(x, z), // charted: the sea bed and the dredged channels
+  },
+});
+const trafficView = new TrafficView(scene, ocean, TRAFFIC_TYPES);
+const trafficHorn = new Horn();
+function nearPier(x, z, r) {
+  for (const ob of pierObstacles) {
+    if (x < ob.minX - r || x > ob.maxX + r || z < ob.minZ - r || z > ob.maxZ + r) continue;
+    const dx = ob.bx - ob.ax;
+    const dz = ob.bz - ob.az;
+    const l2 = dx * dx + dz * dz;
+    const t = l2 > 0 ? Math.min(Math.max(((x - ob.ax) * dx + (z - ob.az) * dz) / l2, 0), 1) : 0;
+    if (Math.hypot(ob.ax + dx * t - x, ob.az + dz * t - z) < ob.r + r) return true;
+  }
+  return false;
+}
+
+/** Your boats as the AI sees them: where, how fast, and their status under Rule 18. */
+const _others = FLEET.map((def) => ({ id: `you:${def.id}`, name: def.name, L: def.hull.L, B: def.hull.B }));
+function trafficTargets() {
+  vessels.forEach((v, i) => {
+    const o = _others[i];
+    o.x = v.pos.x;
+    o.z = v.pos.z;
+    o.vx = v.vel.x;
+    o.vz = v.vel.z;
+    o.hdg = v.heading;
+    o.status = v.systems.anchor.state !== 'up' ? STATUS.anchored : STATUS.power;
+    if (mission?.ship === v) o.status = STATUS.nuc; // the dead ship in the tow
+    if (mission?.towline && !mission.towline.parted && mission.v === v) o.status = STATUS.ram; // the tug, towing
+  });
+  return _others;
+}
+
+/** Your boat against the traffic: the impulse shared by their masses. */
+const _cap = { kind: 'ship' };
+const _vel0 = new THREE.Vector3();
+const _om0 = new THREE.Vector3();
+function collideTraffic(v) {
+  let impact = 0;
+  for (const s of traffic.ships) {
+    const R = v.radius + s.T.L / 2;
+    if (Math.abs(s.pos.x - v.pos.x) > R || Math.abs(s.pos.z - v.pos.z) > R) continue;
+    traffic.capsule(s, _cap);
+    const px = v.pos.x;
+    const pz = v.pos.z;
+    _vel0.copy(v.vel);
+    _om0.copy(v.omega);
+    // Solved in her frame (she is moving), as if she could not be moved...
+    v.vel.x -= s.vel.x;
+    v.vel.z -= s.vel.z;
+    const hit = collideStatic(v, [_cap]);
+    v.vel.x += s.vel.x;
+    v.vel.z += s.vel.z;
+    if (v.pos.x === px && v.pos.z === pz && !hit) continue;
+    // ...then shared out by mass: a sportfisher gives, a tanker does not.
+    const mt = s.T.L * s.T.B * s.T.draft * 1025 * 0.65;
+    const k = mt / (mt + v.mass);
+    const dx = v.pos.x - px;
+    const dz = v.pos.z - pz;
+    v.pos.x = px + dx * k;
+    v.pos.z = pz + dz * k;
+    s.pos.x -= dx * (1 - k);
+    s.pos.z -= dz * (1 - k);
+    v.vel.lerpVectors(_vel0, v.vel, k);
+    v.omega.lerpVectors(_om0, v.omega, k);
+    if (hit > 0.2) traffic.struck(s, { id: `you:${v.def.id}`, name: v.def.name });
+    impact = Math.max(impact, hit);
+  }
+  return impact;
+}
+
+/** Sound signals and contacts from the traffic: heard if you are near. */
+function trafficEvents() {
+  for (const e of traffic.events) {
+    const d = Math.hypot(e.ship.pos.x - active.pos.x, e.ship.pos.z - active.pos.z);
+    if (e.kind === 'contact') {
+      if (e.target?.id === `you:${active.def.id}` || d < 1500) missionUI.toast(`<b>Contact</b> with ${e.ship.def.name}`);
+      continue;
+    }
+    if (d > 3700) continue; // a ship's whistle carries about two miles
+    const toYou = e.target?.id === `you:${active.def.id}`;
+    if (toYou || d < 1800) missionUI.toast(`<b>${e.ship.name}</b>: ${e.text}${toYou ? '' : ` <span class="dim">(to ${e.target.name})</span>`}`);
+    // The whistle: deep for a ship, higher for a small boat; a short blast is one second.
+    const f = e.ship.T.L > 150 ? 70 : e.ship.T.L > 60 ? 110 : 330;
+    const vol = 0.2 * Math.max(0.1, 1 - d / 3700);
+    e.blasts.forEach((len, i) => {
+      setTimeout(() => trafficHorn.start(f, vol), i * 2000);
+      setTimeout(() => trafficHorn.stop(), i * 2000 + len * 1000);
+    });
+  }
+  traffic.events.length = 0;
+}
 
 // Water that reacts to the boat you're driving: a GPU wave simulation round it
 // (bow waves, the V-shaped wake, foam) plus spray thrown off every hull nearby.
@@ -369,13 +478,15 @@ function applySettings(s) {
   // Wake sim off: drop the last wake so boats don't ride a frozen copy.
   if (!s.wakeSim) ocean.clearWake();
   minimap.visible = s.minimap;
+  traffic.setDensity(s.traffic);
+  trafficView.visible = s.traffic !== 'off';
   redraw = true;
 }
 
 const minimap = new Minimap();
 const bridge = new Bridge();
 const helpPanel = document.getElementById('help');
-const mapWorld = () => ({ land, buildings, buoys: CHANNEL_BUOYS, vessels, active, waypoint, marks: mission?.marks });
+const mapWorld = () => ({ land, buildings, buoys: CHANNEL_BUOYS, vessels, traffic: traffic.ships, active, waypoint, marks: mission?.marks });
 const menu = new Menu({
   getWorld: mapWorld,
   settings,
@@ -667,6 +778,7 @@ function frame() {
       for (const v of vessels) v.syncRender(origin);
       for (const p of missionPiers) p.view.update(origin);
       ropes.update(origin);
+      if (trafficView.visible) trafficView.update(0, traffic.ships, { origin, camera, drawDist: settings.drawKm * 1000, daylight: THREE.MathUtils.clamp(sky.sunDir.y * 3, 0.12, 1) });
       if (rig.mode !== 'free') rig.update(0, active, ocean, origin);
       land.update(origin, camera, settings.drawKm * 1000);
       buildings.update(origin, camera, settings.drawKm * 1000, settings.buildings);
@@ -702,6 +814,7 @@ function frame() {
       const shore = land.obstaclesNear(v.pos.x, v.pos.z, v.radius + 10);
       v.impact = Math.max(v.impact * Math.exp(-TICK * 1.5), collideStatic(v, shore));
       if (pierObstacles.length) v.impact = Math.max(v.impact, collideStatic(v, pierObstacles));
+      if (traffic.ships.length) v.impact = Math.max(v.impact, collideTraffic(v));
     }
     for (let i = 0; i < vessels.length; i++) {
       for (let j = i + 1; j < vessels.length; j++) {
@@ -716,6 +829,10 @@ function frame() {
   const g = active.shallow.ground;
   if (g.touching && !g.told) missionUI.toast(`${g.holed ? 'Hard aground' : 'Touched bottom'} at ${(g.worst / KT).toFixed(1)} kt${g.holed ? ' - the hull is holed' : ''}`);
   g.told = g.touching;
+  // The traffic moves once a frame (smooth enough without fixed ticks).
+  const focus = rig.mode === 'free' ? { x: origin.x + camera.position.x, z: origin.z + camera.position.z } : active.pos;
+  traffic.update(dt, focus, trafficTargets());
+  trafficEvents();
   ocean.setSampleTime(ocean.time);
   for (const v of vessels) {
     v.renderPose(tickAcc / TICK);
@@ -787,6 +904,7 @@ function frame() {
   missionBuoys?.update(dt, origin);
   for (const p of missionPiers) p.view.update(origin);
   ropes.update(origin);
+  if (trafficView.visible) trafficView.update(dt, traffic.ships, { origin, camera, drawDist: D, daylight });
 
   underwater.render(renderer, scene, camera, ocean);
   renderer.render(scene, camera);
@@ -813,4 +931,4 @@ function frame() {
 requestAnimationFrame(frame);
 
 // Handy for poking at things from the browser console.
-window.sim = { get mission() { return mission; }, startMission, endMission, missionWorld, missionUI, bowWaves, resolution, wakeSim, spray, land, buildings, shelter, menu, settings, get waypoint() { return waypoint; }, ocean, sky, camera, controls, rig, origin, renderer, vessels, get active() { return active; }, selectVessel, setCameraMode };
+window.sim = { traffic, trafficView, get mission() { return mission; }, startMission, endMission, missionWorld, missionUI, bowWaves, resolution, wakeSim, spray, land, buildings, shelter, menu, settings, get waypoint() { return waypoint; }, ocean, sky, camera, controls, rig, origin, renderer, vessels, get active() { return active; }, selectVessel, setCameraMode };

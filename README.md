@@ -65,6 +65,14 @@ Esc → **Missions** lists jobs to do, each with a briefing, objectives on scree
 
 `npm run missions` plays both headless with a robot at the helm and prints the debriefs, so a physics change that breaks a mission shows up.
 
+## Traffic
+
+Esc → **AI traffic** sets how busy the sea is (off, light, normal, busy: 0, 6, 12 or 20 ships at once). Container ships, bulkers, tankers, cruise ships and coasters run the real lanes out of PortMiami (through Government Cut, kept to starboard), up the Florida Straits on the Gulf Stream and down the coast inshore of it, to Freeport, Nassau and Bimini; motor yachts, sport fishermen, sailing yachts and shrimp trawlers work the shore and the banks. They only exist within about 16 km of you: new ones appear on the horizon, and those far astern are dropped.
+
+Each ship keeps the Rules of the Road (COLREGs) against the others and against you: it works out the closest point of approach (Rule 7), sorts the encounter into overtaking, head-on or crossing (Rules 13-15) or a difference in status (Rule 18: power gives way to sail, a vessel fishing, one towing, one not under command or at anchor), and, if it is the give-way ship, alters early and boldly to starboard or slows (Rules 8 and 16), holds the new course until you are past and clear, then returns to its lane. The stand-on ship holds on, sounds five short blasts if the other is not acting, and takes action itself as a last resort (Rule 17). In a narrow channel small craft keep clear of the ships that can only navigate inside it (Rule 9), and there the ships slow, follow or stop rather than swing out of the channel. Ships sound one, two or three short blasts as they alter (Rule 34) and show their lights at night, each in its arc (Rule 21). The radar's target line gives the riskiest target's closest point of approach and, when there is a risk of collision, what the Rules ask of you.
+
+It is cheap on purpose: each ship is a point with a heading, speed and rate of turn, not a hull in the sea; each decides once a second, in turn; all the ships of a type are drawn in one instanced mesh, only the nearest four make a wake, and only those within 2 km ride the waves. About 0.02 ms a frame on a laptop with 12 ships. `npm run traffic` checks every lane against the coast and the depths, plays six duels (head-on, crossing, overtaking, a give-way ship that does nothing, a sailing yacht, a stopped ship), then a busy hour off Government Cut with you lying in the channel and half an hour off Nassau: no ship on land, none touching another, none closer than 20 m to you, and under half a millisecond a frame.
+
 ## Controls
 
 | Action | Input |

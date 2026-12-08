@@ -1,6 +1,7 @@
 import { drawChart } from './mapdraw.js';
 import { TELEGRAPH, VHF_CHANNELS } from '../sim/systems.js';
 import { unproject, formatLatLon, NM } from '../world/geo.js';
+import { encounter, describe, STATUS } from '../sim/colregs.js';
 import './bridge.css';
 
 // ---------------------------------------------------------------------------
@@ -74,12 +75,12 @@ function canvas(w, h, cls = 'bc') {
 
 // --- Horn ---------------------------------------------------------------------
 
-class Horn {
+export class Horn {
   constructor() {
     this.ctx = null;
     this.on = false;
   }
-  start(f) {
+  start(f, vol = 0.22) {
     if (!this.ctx) {
       const AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) return;
@@ -91,7 +92,7 @@ class Horn {
     this.on = true;
     const g = a.createGain();
     g.gain.setValueAtTime(0, a.currentTime);
-    g.gain.linearRampToValueAtTime(0.22, a.currentTime + 0.08);
+    g.gain.linearRampToValueAtTime(vol, a.currentTime + 0.08);
     const lp = a.createBiquadFilter();
     lp.type = 'lowpass';
     lp.frequency.value = f * 7;
@@ -811,7 +812,7 @@ export class Bridge {
       c.fillStyle = '#ffd65a';
       c.fillRect(sx - 1.5, sy - 1.5, 3, 3);
     }
-    for (const o of world.vessels) {
+    for (const o of world.traffic ? [...world.vessels, ...world.traffic] : world.vessels) {
       if (o === v) continue;
       if (Math.hypot(o.pos.x - x, o.pos.z - z) > rangeM * 1.05) continue;
       const [sx, sy] = toS(o.pos.x, o.pos.z);
@@ -1088,31 +1089,38 @@ export class Bridge {
     this.alarmText.innerHTML = msgs.length ? msgs.map((m, i) => `<div class="${i === 0 && s.messageT > 0 && s.message === m ? 'msg' : 'alarm'}">${m}</div>`).join('') : '<div class="ok">No alarms</div>';
   }
 
-  /** Nearest boat on the scope, with its closest point of approach. */
+  /**
+   * The target that matters most on the scope (the soonest closest
+   * approach inside half a mile, else the nearest), with its CPA and what
+   * the Rules of the Road ask of you (sim/colregs.js).
+   */
   targetLine(ctx) {
     const v = this.v;
+    const range = RANGES[this.rangeIdx] * NM;
+    const own = { x: v.pos.x, z: v.pos.z, hdg: v.heading, vx: v.vel.x, vz: v.vel.z, status: STATUS.power };
     let best = null;
-    let bestD = RANGES[this.rangeIdx] * NM;
-    for (const o of ctx.world.vessels) {
+    let bestE = null;
+    let risky = false;
+    const others = ctx.world.traffic ? [...ctx.world.vessels, ...ctx.world.traffic] : ctx.world.vessels;
+    for (const o of others) {
       if (o === v) continue;
-      const d = Math.hypot(o.pos.x - v.pos.x, o.pos.z - v.pos.z);
-      if (d < bestD) {
-        bestD = d;
+      const tgt = { x: o.pos.x, z: o.pos.z, hdg: o.heading, vx: o.vel.x, vz: o.vel.z, status: o.status ?? STATUS.power };
+      const e = encounter(own, tgt);
+      if (e.range > range) continue;
+      const risk = e.cpa < 0.5 * NM && e.tcpa > 0 && e.tcpa < 1200;
+      const better = !best || (risk && !risky) || (risk === risky && (risk ? e.tcpa < bestE.tcpa : e.range < bestE.range));
+      if (better) {
         best = o;
+        bestE = e;
+        risky = risk;
       }
     }
     if (!best) return '<span class="dim">No targets in range</span>';
-    const rx = best.pos.x - v.pos.x;
-    const rz = best.pos.z - v.pos.z;
-    const vx = best.vel.x - v.vel.x;
-    const vz = best.vel.z - v.vel.z;
-    const vv = vx * vx + vz * vz;
-    const t = vv > 1e-4 ? -(rx * vx + rz * vz) / vv : 0;
-    const tc = Math.max(t, 0);
-    const cpa = Math.hypot(rx + vx * tc, rz + vz * tc) / NM;
-    const brg = ((Math.atan2(rx, -rz) / DEG) + 360) % 360;
-    const danger = cpa < 0.25 && t > 0 && t < 1200;
-    return `<b>${best.def.name}</b> ${pad3(brg)}° ${(bestD / NM).toFixed(2)} nm · <span class="${danger ? 'bad' : ''}">CPA ${cpa.toFixed(2)} nm${t > 0 ? ` in ${(t / 60).toFixed(0)} min` : ' (opening)'}</span>`;
+    const e = bestE;
+    const cpa = e.cpa / NM;
+    const danger = cpa < 0.25 && e.tcpa > 0 && e.tcpa < 1200;
+    const rules = risky ? `<br><span class="${e.role === 'give-way' || e.role === 'both' ? 'bad' : 'dim'}">${describe(e)}</span>` : '';
+    return `<b>${best.def.name}</b> ${pad3(e.bearing)}° ${(e.range / NM).toFixed(2)} nm · <span class="${danger ? 'bad' : ''}">CPA ${cpa.toFixed(2)} nm${e.tcpa > 0 ? ` in ${(e.tcpa / 60).toFixed(0)} min` : ' (opening)'}</span>${rules}`;
   }
 }
 

@@ -9,6 +9,7 @@ export const OPTIONS = {
   drawKm: [2, 4, 8, 15, 30],
   resolution: ['auto', '50', '75', '100'],
   shadows: ['off', 'low', 'high'],
+  traffic: ['off', 'light', 'normal', 'busy'],
 };
 
 export const PRESETS = {
@@ -18,7 +19,9 @@ export const PRESETS = {
   ultra: { drawKm: 30, resolution: '100', shadows: 'high', wakeSim: true, spray: true, bowWaves: true, underwater: true, buildings: true },
 };
 
-export const DEFAULTS = { preset: 'medium', ...PRESETS.medium, minimap: true };
+// AI traffic is not part of a quality preset: it is how busy the sea is,
+// and costs next to nothing either way.
+export const DEFAULTS = { preset: 'medium', ...PRESETS.medium, minimap: true, traffic: 'normal' };
 
 export function loadSettings() {
   try {

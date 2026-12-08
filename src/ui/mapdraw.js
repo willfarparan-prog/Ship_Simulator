@@ -19,6 +19,7 @@ export const MAP_COLORS = {
   red: '#ff4b3e',
   green: '#3ee07a',
   boat: '#66e0ff',
+  traffic: '#c9d4de',
   player: '#ffffff',
   waypoint: '#ff4fa3',
   mission: '#ffd23f',
@@ -181,6 +182,22 @@ export function drawChart(ctx, view, world, opts) {
     diamond(ctx, wp.x, wp.y, 7, MAP_COLORS.waypoint);
   }
 
+  // AI traffic: grey marks sized to the ship (at least a dot), with a
+  // short line for her course.
+  for (const s of world.traffic ?? []) {
+    toScreen(view, s.pos.x, s.pos.z, pt);
+    const r = Math.max(2.5, Math.min(6, s.T.L * view.scale * 0.5));
+    const a = (s.heading * Math.PI) / 180 - view.rot;
+    if (view.scale * s.speed * 360 > 6) {
+      ctx.strokeStyle = 'rgba(201,212,222,0.55)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(pt.x, pt.y);
+      ctx.lineTo(pt.x + Math.sin(a) * view.scale * s.speed * 360, pt.y - Math.cos(a) * view.scale * s.speed * 360);
+      ctx.stroke();
+    }
+    boatMark(ctx, pt.x, pt.y, a, r, MAP_COLORS.traffic);
+  }
   for (const v of world.vessels) {
     if (v === world.active) continue;
     toScreen(view, v.pos.x, v.pos.z, pt);
