@@ -9,6 +9,8 @@ import { PLACES } from '../world/places.js';
 //             set a waypoint (click it again to clear). Drag any boat to
 //             move it there, and the handle on your boat's bow to turn it.
 //   Graphics  draw distance, resolution, shadows and water effects
+//   Missions  docking and towing jobs, with a briefing and a score
+//             (ui/missions.js draws the page through o.renderMissions)
 //   Controls  the keys
 // The sim stands still while it is open.
 // ---------------------------------------------------------------------------
@@ -43,6 +45,7 @@ const KEYS = [
   ['H', 'Horn (hold)'],
   ['N', 'Navigation lights'],
   ['G', 'Let go / weigh anchor'],
+  ['L', 'Mission: send the lines ashore / pass or slip the towline'],
   ['C · − / =', 'Radar / chart · range'],
   ['1 – 5', 'Tug · tanker · container ship · go-fast · superyacht'],
   ['V', 'Camera: chase / bridge / free'],
@@ -55,7 +58,7 @@ export class Menu {
   /**
    * @param o { getWorld(): world for drawChart, settings, onSettings(s),
    *            onWaypoint(wp | null), onOpenChange(open),
-   *            onMoveBoat(vessel, x, z, heading) }
+   *            onMoveBoat(vessel, x, z, heading), renderMissions(el) }
    */
   constructor(o) {
     this.o = o;
@@ -72,6 +75,7 @@ export class Menu {
         <div class="menu-title">Paused</div>
         <nav class="menu-tabs">
           <button data-tab="map">Map</button>
+          <button data-tab="missions">Missions</button>
           <button data-tab="graphics">Graphics</button>
           <button data-tab="controls">Controls</button>
         </nav>
@@ -89,6 +93,7 @@ export class Menu {
         </div>
         <div class="map-hint">Drag a boat to move it · drag the handle on your bow to turn it · click to set a waypoint · drag to pan · scroll to zoom</div>
       </section>
+      <section class="menu-page" data-page="missions"><div class="missions"></div></section>
       <section class="menu-page" data-page="graphics">
         <div class="settings"></div>
         <p class="settings-note">Draw distance and resolution make the biggest difference on a laptop.
@@ -127,6 +132,7 @@ export class Menu {
     this.tab = tab;
     this.el.querySelectorAll('[data-tab]').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
     this.el.querySelectorAll('[data-page]').forEach((p) => (p.hidden = p.dataset.page !== tab));
+    if (tab === 'missions') this.o.renderMissions?.(this.el.querySelector('.missions'));
     if (tab === 'map') {
       this.resizeMap();
       if (!this.mapView) this.fit();

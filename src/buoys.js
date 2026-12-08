@@ -4,6 +4,7 @@ import * as THREE from 'three';
 //   red   - nun buoy with a cone top, kept to starboard coming in from sea
 //   green - can buoy with a flat top, kept to port coming in
 //   safe  - red and white sphere marking the fairway
+//   yellow - special mark (an anchorage, a mission area), X on top
 // They float on the CPU wave model, the same one the boats use.
 
 const MATS = {};
@@ -14,7 +15,7 @@ function mat(hex, opts = {}) {
 
 function makeBuoy(type) {
   const g = new THREE.Group();
-  const colour = type === 'green' ? 0x1f8a3a : 0xc8231b;
+  const colour = type === 'green' ? 0x1f8a3a : type === 'yellow' ? 0xf2c21a : 0xc8231b;
   const main = mat(colour);
   const dark = mat(0x222222, { roughness: 0.8 });
   const white = mat(0xf2f2f2);
@@ -53,16 +54,26 @@ function makeBuoy(type) {
     const band = new THREE.Mesh(new THREE.BoxGeometry(1.12, 0.12, 0.1), mat(0xf5f5f0, { emissive: 0x555555 }));
     band.position.y = 2.05;
     g.add(band);
-    const top =
-      type === 'red'
-        ? new THREE.Mesh(new THREE.ConeGeometry(0.42, 0.7, 16), main)
-        : new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.38, 0.55, 16), main);
-    top.position.y = 3.35;
-    g.add(top);
+    if (type === 'yellow') {
+      // Special mark: a yellow X.
+      for (const a of [Math.PI / 4, -Math.PI / 4]) {
+        const bar = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.75, 0.12), main);
+        bar.position.y = 3.35;
+        bar.rotation.z = a;
+        g.add(bar);
+      }
+    } else {
+      const top =
+        type === 'red'
+          ? new THREE.Mesh(new THREE.ConeGeometry(0.42, 0.7, 16), main)
+          : new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.38, 0.55, 16), main);
+      top.position.y = 3.35;
+      g.add(top);
+    }
   }
   const lamp = new THREE.Mesh(
     new THREE.SphereGeometry(0.13, 10, 8),
-    new THREE.MeshStandardMaterial({ color: 0x111111, emissive: type === 'green' ? 0x22ff55 : type === 'red' ? 0xff2a2a : 0xffffff, emissiveIntensity: 0 }),
+    new THREE.MeshStandardMaterial({ color: 0x111111, emissive: type === 'green' ? 0x22ff55 : type === 'red' ? 0xff2a2a : type === 'yellow' ? 0xffcc22 : 0xffffff, emissiveIntensity: 0 }),
   );
   lamp.position.y = type === 'safe' ? 3.55 : 3.8;
   g.add(lamp);

@@ -12,6 +12,8 @@ way: anything that draws goes in `src/vessels/`, `src/water/` or `src/ui/`.
 | `systems.js` | Engines, fuel, telegraph, bow thruster, autopilot, anchor, lights (on/off only), horn, radio, alarms. Also the tables `SYSTEMS`, `TELEGRAPH`, `VHF_CHANNELS`. | `UVesselSystemsComponent` |
 | `hull-shape.js` | Hull shape maths: sections, deck and gunwale heights, buoyancy pillars (including watertight deckhouses and superstructure, `hull.houses`, and open-rail decks, `hull.rails`), waterline points. | static helpers |
 | `stabilisers.js` | Roll damping hardware: bilge keels (`physics.bilgeKeels`, quadratic in roll rate) and active fin stabilisers (`physics.fins`: lift with the square of the speed, plus a zero-speed flapping flow; the controller works against roll rate and heel within the fins' angle and rate limits). | part of the vessel component |
+| `lines.js` | Ropes: mooring lines and towlines between two boats or a boat and a bollard. Slack until taut, then a spring whose stiffness comes from the rope's breaking load and its stretch at break (so a long line is softer), with damping; parts past its breaking load. A winch heaves in to a holding load or pays out to a length. `fittings()` gives the fairleads and chocks from the hull. | `UMooringLineComponent` |
+| `fenders.js` | Fender runs along a pier face: a reaction that grows with the squeeze per metre of hull in contact, stiffening hard once bottomed out, and giving back only part of it on the rebound (rubber hysteresis). Keeps a berthing record per boat (speed at first touch, peak force and squeeze). | part of the berth actor |
 | `test-sea.js` | `TestSea`: still water or regular Airy waves, from a formula. For the reference runs. | test fixture |
 | `scenarios.js` | The reference manoeuvres and the code that runs them. | automation tests |
 | `math.js` | The vector/quaternion types the core uses (from Three.js, maths only). | `FVector`, `FQuat` |
@@ -93,6 +95,21 @@ In a long-crested sea (every wave from abeam, a worst case a wind sea
 doesn't reach) the steepest wave groups knock it to 30-50°, and it comes
 back. At 45 kt (Hs 12 m) it rolls 29° at most held beam-on, and makes
 14 kt head to sea rolling 15° at most.
+
+## Lines and fenders
+
+A boat lists the ropes made fast on it in `boat.lines` and the fenders it may
+lie against in `boat.fenders`; its substep adds their pull and push with the
+anchor chain's. A rope between two boats is felt by each as it is stepped, so
+each sees the other where it was at that moment; ropes are soft enough
+(periods of seconds) for that to be stable at 240 Hz. Picking a boat up and
+putting it down (`place`) lets its lines go.
+
+Figures in use: the yacht's mooring lines are 28 mm polyester (18 t breaking
+load, 18% stretch), hauled in to 2 t each; the tug's towline is a 200 t nylon
+hawser (20% stretch). The pier's fenders give 50 kN per metre of hull at
+0.5 m squeeze. At full power one 70 t tug tows the dead 66,000 t container
+ship at about 6 kt into a 22 kt head wind, with about 47 t on the line.
 
 ## Reference runs
 

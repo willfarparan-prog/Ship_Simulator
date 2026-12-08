@@ -25,6 +25,10 @@ import { addWaterMask } from './water/mask.js';
 import { UnderwaterView } from './water/underwater.js';
 import { BowWaves } from './water/bowwave.js';
 import { AdaptiveResolution } from './quality.js';
+import { MISSIONS } from './missions/index.js';
+import { MissionUI } from './ui/missions.js';
+import { PierView } from './world/piers.js';
+import { Ropes } from './world/ropes.js';
 
 const KT = 0.514444; // m/s per knot
 
@@ -176,6 +180,7 @@ function selectVessel(i) {
 const keys = new Set();
 window.addEventListener('keydown', (e) => {
   if (e.target instanceof HTMLInputElement) return;
+  if (missionUI.cardOpen) return; // a briefing or debrief is up: use its buttons
   if (e.code === 'Escape' || e.code === 'KeyP') {
     menu.toggle();
     return;
@@ -189,7 +194,11 @@ window.addEventListener('keydown', (e) => {
   if (bridge.key(e, true, rig.mode)) return;
   keys.add(e.code);
   const n = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5'].indexOf(e.code);
-  if (n >= 0 && n < vessels.length) selectVessel(n);
+  if (n >= 0 && n < vessels.length) {
+    if (missionRunning()) missionUI.toast('On a mission: finish it or abandon it (Esc, Missions) to change boats');
+    else selectVessel(n);
+  }
+  if (e.code === 'KeyL' && missionRunning()) mission.action('lines', missionWorld);
   if (e.code === 'KeyV') setCameraMode(CAMERA_MODES[(CAMERA_MODES.indexOf(rig.mode) + 1) % CAMERA_MODES.length]);
   if (rig.mode === 'free') return;
   if (e.code === 'KeyZ') active.throttleCmd = 0;
@@ -363,7 +372,7 @@ function applySettings(s) {
 const minimap = new Minimap();
 const bridge = new Bridge();
 const helpPanel = document.getElementById('help');
-const mapWorld = () => ({ land, buildings, buoys: CHANNEL_BUOYS, vessels, active, waypoint });
+const mapWorld = () => ({ land, buildings, buoys: CHANNEL_BUOYS, vessels, active, waypoint, marks: mission?.marks });
 const menu = new Menu({
   getWorld: mapWorld,
   settings,
@@ -372,10 +381,16 @@ const menu = new Menu({
     saveSettings(s);
   },
   onWaypoint: (wp) => (waypoint = wp),
+  renderMissions: (el) =>
+    missionUI.renderList(el, MISSIONS, missionRunning() ? mission : null, startMission, () => {
+      endMission();
+      menu.show('missions');
+    }),
   // Dragged on the pause map: drop the boat there, stopped, in the nearest
   // clear water (the wake trails and the wave simulation start afresh when
   // a boat jumps).
   onMoveBoat: (v, x, z, heading) => {
+    if (missionRunning()) return;
     const spot = clearWater(x, z, v.def.hull.L);
     v.throttleCmd = 0;
     v.engine = 0;
@@ -398,6 +413,127 @@ const menu = new Menu({
   },
 });
 applySettings(settings);
+
+// --- Missions --------------------------------------------------------------------
+// A mission (missions/) sets the scene and judges the job; the game gives it
+// a `world` to work through, draws its pier and ropes, ticks it with the
+// physics, and shows the briefing, the objectives and the debrief.
+
+let mission = null;
+let missionEntry = null;
+let missionPiers = []; // { pier, view }
+const pierObstacles = [];
+let missionBuoys = null;
+const ropes = new Ropes(scene);
+const missionRunning = () => mission?.status === 'running';
+
+const missionWorld = {
+  vessel: (id) => vessels.find((v) => v.def.id === id),
+  drive(id) {
+    selectVessel(vessels.findIndex((v) => v.def.id === id));
+    if (rig.mode === 'free') setCameraMode('chase');
+  },
+  place(v, x, z, heading) {
+    v.throttleCmd = 0;
+    v.engine = 0;
+    v.steerCmd = 0;
+    v.steer = 0;
+    v.systems.reset();
+    v.place(x, z, heading);
+    v.impact = 0;
+    if (v === active) rig.reset();
+  },
+  weather({ windKts, windFrom, preset }) {
+    if (preset) {
+      Object.assign(ui, presets[preset]);
+      presetUi.preset = preset;
+    }
+    if (windKts != null) ui.windKts = windKts;
+    if (windFrom != null) ui.windFrom = windFrom;
+    gui.controllersRecursive().forEach((c) => c.updateDisplay());
+    pushSea();
+    pushSky();
+  },
+  distanceToCoast: (x, z, r) => land.distanceToCoast(x, z, r),
+  addPier(pier) {
+    missionPiers.push({ pier, view: new PierView(scene, pier) });
+    pierObstacles.push(...pier.obstacles);
+  },
+  addLine: (line) => ropes.add(line, line.name === 'Towline' ? 0.1 : 0.05),
+  removeLine: (line) => ropes.remove(line),
+  flash: (text) => missionUI.toast(text),
+};
+
+const missionUI = new MissionUI({
+  onBegin() {
+    missionUI.hideCard();
+    paused = false;
+    gui.show();
+    clock.getDelta();
+  },
+  onRetry: () => startMission(missionEntry.id),
+  onQuit() {
+    endMission();
+    missionUI.hideCard();
+    paused = false;
+    gui.show();
+    clock.getDelta();
+  },
+  onMenu() {
+    endMission();
+    missionUI.hideCard();
+    menu.open('missions');
+  },
+});
+
+function startMission(id) {
+  endMission();
+  missionEntry = MISSIONS.find((m) => m.id === id);
+  if (!missionEntry) return;
+  waypoint = null;
+  mission = missionEntry.make();
+  mission.start(missionWorld);
+  // Yellow special marks round an anchorage.
+  if (mission.anchorage) {
+    const a = mission.anchorage;
+    const spots = [];
+    for (let i = 0; i < 6; i++) spots.push({ type: 'yellow', x: a.x + Math.cos((i / 6) * Math.PI * 2) * a.r, z: a.z + Math.sin((i / 6) * Math.PI * 2) * a.r });
+    missionBuoys = new Buoys(scene, ocean, spots);
+  }
+  if (menu.isOpen) menu.close();
+  // The sim waits behind the briefing.
+  paused = true;
+  redraw = true;
+  keys.clear();
+  gui.hide();
+  missionUI.showBriefing(mission);
+}
+
+function endMission() {
+  if (!mission) return;
+  const ship = mission.ship;
+  mission.stop(missionWorld);
+  if (ship) ship.systems.reset(); // the casualty gets her engine back
+  for (const p of missionPiers) p.view.dispose();
+  missionPiers = [];
+  pierObstacles.length = 0;
+  for (const v of vessels) v.fenders = null;
+  ropes.clear();
+  missionBuoys?.group.removeFromParent();
+  missionBuoys = null;
+  mission = null;
+}
+
+/** After the ticks: a mission that has just ended gets its debrief. */
+function checkMissionEnd() {
+  if (!mission || mission.status === 'running' || mission.status === 'ready' || mission._debriefed) return;
+  mission._debriefed = true;
+  keys.clear();
+  paused = true;
+  redraw = true;
+  gui.hide();
+  missionUI.showDebrief(mission, mission.debrief());
+}
 
 function waypointInfo() {
   if (!waypoint) return null;
@@ -498,6 +634,11 @@ function frame() {
   // Paused: the world stands still; draw only when a setting changed.
   if (paused) {
     if (redraw) {
+      // Boats may have been moved while paused (a mission setting up).
+      for (const v of vessels) v.syncRender(origin);
+      for (const p of missionPiers) p.view.update(origin);
+      ropes.update(origin);
+      if (rig.mode !== 'free') rig.update(0, active, ocean, origin);
       land.update(origin, camera, settings.drawKm * 1000);
       buildings.update(origin, camera, settings.drawKm * 1000, settings.buildings);
       underwater.render(renderer, scene, camera, ocean);
@@ -531,6 +672,7 @@ function frame() {
       v.tick(TICK, { ocean, waypoint }); // engines, autopilot, anchor, then motion
       const shore = land.obstaclesNear(v.pos.x, v.pos.z, v.radius + 10);
       v.impact = Math.max(v.impact * Math.exp(-TICK * 1.5), collideStatic(v, shore));
+      if (pierObstacles.length) v.impact = Math.max(v.impact, collideStatic(v, pierObstacles));
     }
     for (let i = 0; i < vessels.length; i++) {
       for (let j = i + 1; j < vessels.length; j++) {
@@ -538,7 +680,9 @@ function frame() {
         if (hit) vessels[i].impact = vessels[j].impact = Math.max(vessels[i].impact, hit);
       }
     }
+    if (missionRunning()) mission.tick(TICK, missionWorld);
   }
+  checkMissionEnd();
   ocean.setSampleTime(ocean.time);
   for (const v of vessels) {
     v.renderPose(tickAcc / TICK);
@@ -607,10 +751,14 @@ function frame() {
   buildings.update(origin, camera, D, settings.buildings);
   shelter.update(wx, wz);
   buoys.update(dt, origin);
+  missionBuoys?.update(dt, origin);
+  for (const p of missionPiers) p.view.update(origin);
+  ropes.update(origin);
 
   underwater.render(renderer, scene, camera, ocean);
   renderer.render(scene, camera);
   updateHud(dt, waterH);
+  missionUI.update(dt, mission);
   bridge.update(dt, { vessel: active, mode: rig.mode, world: mapWorld(), ocean, sky, waypoint });
   active.cockpit.update(dt, { ocean, sky, world: mapWorld(), bridge, inside: rig.mode === 'bridge', daylight });
   // The console has its own chart; the minimap and key help make way for it.
@@ -632,4 +780,4 @@ function frame() {
 requestAnimationFrame(frame);
 
 // Handy for poking at things from the browser console.
-window.sim = { bowWaves, resolution, wakeSim, spray, land, buildings, shelter, menu, settings, get waypoint() { return waypoint; }, ocean, sky, camera, controls, rig, origin, renderer, vessels, get active() { return active; }, selectVessel, setCameraMode };
+window.sim = { get mission() { return mission; }, startMission, endMission, missionWorld, missionUI, bowWaves, resolution, wakeSim, spray, land, buildings, shelter, menu, settings, get waypoint() { return waypoint; }, ocean, sky, camera, controls, rig, origin, renderer, vessels, get active() { return active; }, selectVessel, setCameraMode };

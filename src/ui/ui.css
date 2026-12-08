@@ -225,3 +225,300 @@
   padding: 8px 24px 8px 0;
   border-bottom: 1px solid rgba(255, 255, 255, 0.07);
 }
+
+/* Missions: the menu page, briefing / debrief cards, objectives panel. */
+.mission-running {
+  margin: 20px 28px 0;
+  padding: 12px 16px;
+  border-radius: 10px;
+  background: rgba(255, 111, 181, 0.12);
+  box-shadow: inset 0 0 0 1px rgba(255, 111, 181, 0.35);
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+.mission-running button {
+  margin-left: auto;
+}
+.mission-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 16px;
+  padding: 20px 28px;
+}
+.mission-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 16px 18px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.05);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.09);
+}
+.mission-boat {
+  font: 700 11px/1 system-ui, sans-serif;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #ffb36b;
+}
+.mission-name {
+  font: 800 19px/1.2 system-ui, sans-serif;
+}
+.mission-where {
+  color: #9fb3c2;
+  font-size: 12px;
+}
+.mission-blurb {
+  font-size: 13px;
+  opacity: 0.85;
+  flex: 1;
+}
+.mission-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 8px;
+}
+.mission-best {
+  font-size: 12px;
+  color: #ffd36b;
+}
+.mission-item button,
+.mission-running button,
+.mission-card button {
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 8px;
+  padding: 8px 14px;
+  font: 600 13px system-ui, sans-serif;
+  color: inherit;
+  cursor: pointer;
+}
+.mission-card button.go,
+.mission-item button {
+  background: linear-gradient(90deg, #ff6fb5, #ffb36b);
+  border: 0;
+  color: #1a0d14;
+  font-weight: 800;
+}
+
+.mission-card {
+  position: fixed;
+  z-index: 30;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: min(640px, calc(100vw - 40px));
+  max-height: calc(100vh - 60px);
+  display: flex;
+  flex-direction: column;
+  border-radius: 18px;
+  overflow: hidden;
+  background: rgba(6, 12, 20, 0.9);
+  backdrop-filter: blur(12px);
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.12),
+    0 30px 80px rgba(0, 0, 0, 0.6);
+  color: #eef4f8;
+  font: 14px/1.55 system-ui, -apple-system, sans-serif;
+}
+.mission-card[hidden],
+.mission-panel[hidden],
+.mission-toast[hidden] {
+  display: none;
+}
+.mc-head {
+  padding: 22px 26px 16px;
+  background: linear-gradient(120deg, rgba(255, 111, 181, 0.22), rgba(255, 179, 107, 0.1));
+}
+.mission-card.lost .mc-head {
+  background: linear-gradient(120deg, rgba(255, 75, 62, 0.28), rgba(255, 75, 62, 0.06));
+}
+.mc-kicker {
+  font: 700 11px/1 system-ui, sans-serif;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #ffb36b;
+}
+.mc-title {
+  font: 800 26px/1.2 system-ui, sans-serif;
+  margin-top: 8px;
+}
+.mc-where {
+  color: #9fb3c2;
+  font-size: 13px;
+}
+.mc-grade {
+  margin-top: 8px;
+  font-size: 16px;
+}
+.mc-grade .stars {
+  color: #ffd36b;
+  letter-spacing: 2px;
+}
+.mc-grade .best {
+  color: #ffd36b;
+  font-weight: 700;
+}
+.mc-reason {
+  margin-top: 8px;
+  color: #ff8a7a;
+  font-weight: 600;
+}
+.mc-body {
+  padding: 10px 26px;
+  overflow: auto;
+}
+.mc-body p {
+  margin: 8px 0;
+}
+.mc-body b {
+  color: #8fd3ff;
+}
+.mc-sub {
+  margin: 14px 0 4px;
+  font: 700 11px/1 system-ui, sans-serif;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  opacity: 0.6;
+}
+.mc-obj {
+  margin: 4px 0;
+  padding-left: 20px;
+}
+.mc-note {
+  margin-top: 10px;
+  font-size: 12px;
+  color: #9fb3c2;
+}
+.mc-note kbd {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.12);
+  font: 600 11px ui-monospace, Menlo, monospace;
+}
+.mc-score {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 6px;
+}
+.mc-score td {
+  padding: 6px 4px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+}
+.mc-score .dim {
+  color: #9fb3c2;
+  font-size: 12px;
+}
+.mc-score .pts {
+  text-align: right;
+  font: 700 15px ui-monospace, Menlo, monospace;
+  white-space: nowrap;
+}
+.mc-score .pts span {
+  opacity: 0.5;
+  font-size: 11px;
+}
+.mc-log {
+  font: 12px/1.6 ui-monospace, Menlo, monospace;
+  color: #c4d3de;
+  white-space: pre;
+}
+.mc-foot {
+  display: flex;
+  gap: 10px;
+  justify-content: flex-end;
+  padding: 14px 26px 20px;
+}
+
+.mission-panel {
+  position: fixed;
+  z-index: 6;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  min-width: 360px;
+  max-width: 560px;
+  padding: 10px 16px 12px;
+  border-radius: 12px;
+  background: rgba(8, 18, 28, 0.72);
+  backdrop-filter: blur(8px);
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.1),
+    inset 0 2px 0 rgba(255, 111, 181, 0.7);
+  color: #e8f1f8;
+  font: 13px/1.45 system-ui, -apple-system, sans-serif;
+  pointer-events: none;
+}
+.mp-top {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  font-weight: 800;
+}
+.mp-clock {
+  font: 700 13px ui-monospace, Menlo, monospace;
+}
+.mp-clock.low {
+  color: #ff8a7a;
+}
+.mp-clock .dim {
+  opacity: 0.5;
+}
+.mp-obj {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+}
+.mp-obj li {
+  opacity: 0.45;
+}
+.mp-obj li.active {
+  opacity: 1;
+  color: #ffd36b;
+  font-weight: 700;
+}
+.mp-obj li.done {
+  opacity: 0.7;
+  color: #7fe0a3;
+}
+.mp-obj li.failed {
+  opacity: 1;
+  color: #ff8a7a;
+}
+.mp-read {
+  margin-top: 6px;
+  font: 12px/1.5 ui-monospace, Menlo, monospace;
+  color: #8fd3ff;
+}
+.mp-read:empty {
+  display: none;
+}
+.mission-toast {
+  position: fixed;
+  z-index: 6;
+  top: 160px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 8px 16px;
+  border-radius: 10px;
+  background: rgba(10, 16, 24, 0.85);
+  box-shadow: 0 0 0 1px rgba(255, 211, 107, 0.4);
+  color: #ffd36b;
+  font: 700 14px system-ui, -apple-system, sans-serif;
+  pointer-events: none;
+}
+/* Narrow windows: the panel goes under the HUD instead of over it. */
+@media (max-width: 1150px) {
+  .mission-panel {
+    top: 214px;
+    left: 12px;
+    transform: none;
+    min-width: 0;
+    max-width: min(440px, calc(100vw - 24px));
+  }
+  .mission-toast {
+    top: auto;
+    bottom: 200px;
+  }
+}

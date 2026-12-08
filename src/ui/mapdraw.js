@@ -1,6 +1,7 @@
 // ---------------------------------------------------------------------------
 // Draws the chart: water, shallows along the coasts, land, buildings, buoys,
-// boats and the waypoint. Shared by the minimap and the big map.
+// boats, the waypoint and any mission marks. Shared by the minimap and the
+// big map.
 //
 // view: { x, z }   world point shown at (ox, oy) on the canvas
 //       scale      canvas pixels per metre
@@ -20,6 +21,7 @@ export const MAP_COLORS = {
   boat: '#66e0ff',
   player: '#ffffff',
   waypoint: '#ff4fa3',
+  mission: '#ffd23f',
   grid: 'rgba(255,255,255,0.08)',
 };
 const MADE = new Set(['PortMiami', 'Government Cut south jetty']);
@@ -135,6 +137,33 @@ export function drawChart(ctx, view, world, opts) {
       ctx.beginPath();
       ctx.arc(pt.x, pt.y, 2, 0, Math.PI * 2);
       ctx.fill();
+    }
+  }
+
+  // Mission marks: an area (a ring) or a berth (a bar along the pier face).
+  for (const m of world.marks ?? []) {
+    toScreen(view, m.x, m.z, pt);
+    ctx.strokeStyle = MAP_COLORS.mission;
+    ctx.fillStyle = MAP_COLORS.mission;
+    ctx.lineWidth = 2;
+    if (m.kind === 'circle') {
+      ctx.setLineDash([5, 4]);
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, Math.max(6, m.r * view.scale), 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    } else if (m.kind === 'berth') {
+      const a = (m.heading * Math.PI) / 180 - view.rot;
+      const h = Math.max(5, (m.length / 2) * view.scale);
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(pt.x - Math.sin(a) * h, pt.y + Math.cos(a) * h);
+      ctx.lineTo(pt.x + Math.sin(a) * h, pt.y - Math.cos(a) * h);
+      ctx.stroke();
+    }
+    if (m.label && view.scale > 0.05) {
+      ctx.font = '700 11px system-ui, sans-serif';
+      ctx.fillText(m.label.toUpperCase(), pt.x + 8, pt.y - 8);
     }
   }
 

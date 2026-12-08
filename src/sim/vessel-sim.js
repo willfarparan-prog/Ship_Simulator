@@ -3,6 +3,7 @@ import { buildPillars, buildHousePillars, waterlinePoints, inHouse, openRails } 
 import { DeckWaterSim } from './deck-water.js';
 import { Systems, thrusterForce } from './systems.js';
 import { Stabilisers } from './stabilisers.js';
+import { fenderForce, berthingRecord } from './fenders.js';
 
 // ---------------------------------------------------------------------------
 // Rigid-body boat on the sea: the simulation only, nothing drawn. The model,
@@ -191,6 +192,11 @@ export class VesselSim {
     this.deckWater = new DeckWaterSim(this);
     this.stabilisers = new Stabilisers(this); // bilge keels, fin stabilisers
     this.systems = new Systems(this); // engines, autopilot, anchor, lights...
+    // Ropes made fast on board (sim/lines.js), and the fenders of any pier
+    // it may come alongside (sim/fenders.js), with a record of the berthing.
+    this.lines = [];
+    this.fenders = null;
+    this.fender = berthingRecord();
   }
 
 
@@ -207,6 +213,9 @@ export class VesselSim {
     this.deckWater?.reset();
     if (this.stabilisers) this.stabilisers.angle = 0;
     this.systems?.moved();
+    // Picked up and put down elsewhere: any lines are let go.
+    if (this.lines) for (const ln of [...this.lines]) ln.release();
+    if (this.fender) this.fender = berthingRecord();
     this.sampleWater();
     this.wetFrac0 = this.wettedFraction();
   }
@@ -301,6 +310,8 @@ export class VesselSim {
     this.sampleFlow(dt);
     this.deckWater.update(dt);
     this.stabilisers.update(dt);
+    // Winches on the lines (each line once: by the boat at its first end).
+    for (const ln of this.lines) if ((ln.a.body ?? ln.b.body) === this) ln.update(dt);
     const n = Math.max(1, Math.round(dt / (TICK / SUBSTEPS)));
     const h = dt / n;
     for (let i = 0; i < n; i++) this.substep(h);
@@ -466,6 +477,9 @@ export class VesselSim {
     // Bow thruster, and the anchor chain pulling at the bow.
     thrusterForce(this.systems, u, FB, TB);
     this.systems.anchorForce(F, Tq);
+    // Mooring lines and towlines, and fenders it is lying against.
+    for (let i = 0; i < this.lines.length; i++) this.lines[i].force(this, F, Tq);
+    fenderForce(this, this.fenders, F, Tq);
 
     // Body-frame force/torque -> world.
     F.add(FB.applyQuaternion(q));
