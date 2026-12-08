@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Ship Sim · Miami to the Bahamas</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        overflow: hidden;
+        background: #0b1620;
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      }
+      canvas {
+        display: block;
+        cursor: grab;
+      }
+      canvas:active {
+        cursor: grabbing;
+      }
+      .panel {
+        position: fixed;
+        left: 12px;
+        color: #e8f1f8;
+        background: rgba(8, 18, 28, 0.55);
+        backdrop-filter: blur(6px);
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        border-radius: 8px;
+        padding: 8px 12px;
+        font-size: 12px;
+        line-height: 1.55;
+        pointer-events: none;
+      }
+      #hud {
+        top: 12px;
+      }
+      #help {
+        left: auto;
+        right: 12px;
+        margin-left: 336px; /* never over the minimap */
+        bottom: 12px;
+        max-width: 560px;
+        opacity: 0.8;
+      }
+      .dim {
+        color: #9fb3c2;
+        font-size: 11px;
+      }
+      .bar {
+        letter-spacing: -1px;
+        color: #8fd3ff;
+      }
+      b {
+        color: #8fd3ff;
+        font-weight: 600;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="hud" class="panel"></div>
+    <div id="help" class="panel">
+      <b>Helm</b> W/S throttle · A/D steer · X centre wheel · Z all stop · R right the boat ·
+      <b>Boats</b> 1 tug · 2 tanker · 3 container · 4 go-fast · 5 yacht ·
+      <b>Bridge</b> B console · I engines · T autopilot · [ ] course · Q/E bow thruster · H horn · N lights · G anchor ·
+      <b>View</b> V chase / bridge / free · drag to look · scroll to zoom ·
+      <b>Menu</b> Esc pause, graphics, map · M map (click it to set a waypoint) ·
+      <b>Miami</b> out through Government Cut, red buoys to starboard coming back in
+    </div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

@@ -1,0 +1,266 @@
+/* Bridge console, along the bottom in bridge view (bridge.js). */
+.bridge {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 6;
+  display: flex;
+  gap: 6px;
+  align-items: stretch;
+  padding: 6px 8px 8px;
+  overflow-x: auto;
+  background: linear-gradient(180deg, rgba(14, 22, 30, 0.88), rgba(6, 10, 14, 0.96));
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.35);
+  color: #dfeaf2;
+  font: 11px/1.45 system-ui, -apple-system, sans-serif;
+  user-select: none;
+}
+.bridge[hidden] {
+  display: none;
+}
+.bridge .bp {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 5px 7px 6px;
+  border-radius: 8px;
+  background: rgba(20, 30, 40, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+}
+.bridge .bt {
+  font: 700 10px/1 system-ui, sans-serif;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #8fd3ff;
+  margin-bottom: 1px;
+}
+.bridge .brow {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.bridge .bcol {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.bridge .bc {
+  display: block;
+}
+.bridge .bdata {
+  max-width: 200px;
+  color: #dfeaf2;
+}
+.bridge .bdata b {
+  color: #8fd3ff;
+  font-weight: 600;
+}
+.bridge .b-steer {
+  width: 172px;
+}
+.bridge .b-steer .bc {
+  align-self: center;
+}
+.bridge .bdata.small {
+  max-width: 176px;
+  font-size: 10px;
+  min-height: 28px;
+}
+.bridge .dim {
+  color: #8aa1b3;
+}
+.bridge .bad {
+  color: #ff6b5a;
+  font-weight: 700;
+}
+.bridge .bbtns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  align-items: center;
+}
+.bridge .bbtns.tight .bb {
+  padding: 2px 5px;
+  min-width: 0;
+}
+.bridge .bb {
+  font: 600 10.5px/1.2 system-ui, sans-serif;
+  color: #dfeaf2;
+  background: #24323f;
+  border: 1px solid #3a4a58;
+  border-radius: 5px;
+  padding: 3px 7px;
+  cursor: pointer;
+}
+.bridge .bb:hover {
+  background: #2e4152;
+}
+.bridge .bb:active {
+  background: #3b5368;
+}
+.bridge .bb.on {
+  background: #1e5a3a;
+  border-color: #3ee07a;
+  color: #eafff1;
+}
+.bridge .bb.warn {
+  background: #5a4a1e;
+  border-color: #ffb347;
+}
+.bridge .bval {
+  font: 600 10.5px/1 ui-monospace, Menlo, monospace;
+  color: #ffb347;
+  padding: 0 3px;
+  white-space: nowrap;
+}
+.bridge .bval.wide {
+  min-width: 56px;
+  text-align: center;
+}
+.bridge .btabs {
+  display: flex;
+  gap: 3px;
+  align-items: center;
+}
+
+/* Throttle lever: drag up for ahead, down for astern. */
+.bridge .lever {
+  position: relative;
+  width: 26px;
+  height: 140px;
+  border-radius: 13px;
+  background: linear-gradient(180deg, #1d4a32 0%, #18242f 48%, #18242f 52%, #4a2420 100%);
+  border: 1px solid #3a4a58;
+  cursor: ns-resize;
+  touch-action: none;
+}
+.bridge .lever-mid {
+  position: absolute;
+  left: -4px;
+  right: -4px;
+  top: 50%;
+  height: 2px;
+  background: #cfe3f1;
+}
+.bridge .knob {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 36px;
+  height: 16px;
+  margin: -8px 0 0 -18px;
+  border-radius: 5px;
+  background: linear-gradient(180deg, #e9e2d0, #a8a08c);
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.6);
+  pointer-events: none;
+}
+
+/* Wheel: drag sideways to steer. */
+.bridge .wheel {
+  position: relative;
+  height: 16px;
+  border-radius: 8px;
+  background: linear-gradient(90deg, rgba(208, 72, 58, 0.45), #18242f 45%, #18242f 55%, rgba(62, 224, 122, 0.4));
+  border: 1px solid #3a4a58;
+  cursor: ew-resize;
+  touch-action: none;
+}
+.bridge .wheel-mid {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  left: 50%;
+  width: 2px;
+  background: #cfe3f1;
+}
+.bridge .wheel-knob {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 14px;
+  height: 22px;
+  margin: -11px 0 0 -7px;
+  border-radius: 4px;
+  background: linear-gradient(180deg, #e9e2d0, #a8a08c);
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.6);
+  pointer-events: none;
+}
+
+/* VHF set. */
+.bridge .vhf {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.bridge .vhf-lcd {
+  width: 180px;
+  padding: 3px 6px;
+  border-radius: 4px;
+  background: #9fb98a;
+  color: #102010;
+  font: 600 10px/1.3 ui-monospace, Menlo, monospace;
+}
+.bridge .vhf-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+}
+.bridge .vhf-ch {
+  font: 800 18px/1 ui-monospace, Menlo, monospace;
+}
+.bridge .vhf-use {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Alarms. */
+.bridge .alarms {
+  max-width: 190px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-weight: 700;
+}
+.bridge .alarms .alarm {
+  color: #fff;
+  background: #8a2a22;
+  border-radius: 4px;
+  padding: 1px 6px;
+  animation: bridge-blink 1s steps(2, start) infinite;
+}
+.bridge .alarms .msg {
+  color: #102010;
+  background: #ffb347;
+  border-radius: 4px;
+  padding: 1px 6px;
+}
+.bridge .alarms .ok {
+  color: #6fe39b;
+  font-weight: 600;
+}
+@keyframes bridge-blink {
+  to {
+    background: #4a1612;
+  }
+}
+
+/* Smaller windows: shrink the whole console rather than scroll it. */
+@media (max-width: 1260px) {
+  .bridge {
+    zoom: 0.88;
+  }
+}
+@media (max-width: 1100px) {
+  .bridge {
+    zoom: 0.76;
+  }
+}
+@media (max-width: 950px) {
+  .bridge {
+    zoom: 0.64;
+  }
+}

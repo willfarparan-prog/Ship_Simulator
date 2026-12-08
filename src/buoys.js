@@ -1,0 +1,102 @@
+import * as THREE from 'three';
+
+// Navigation buoys (IALA region B, as in the US: red right returning).
+//   red   - nun buoy with a cone top, kept to starboard coming in from sea
+//   green - can buoy with a flat top, kept to port coming in
+//   safe  - red and white sphere marking the fairway
+// They float on the CPU wave model, the same one the boats use.
+
+const MATS = {};
+function mat(hex, opts = {}) {
+  const key = hex + JSON.stringify(opts);
+  return (MATS[key] ||= new THREE.MeshStandardMaterial({ color: hex, roughness: 0.55, ...opts }));
+}
+
+function makeBuoy(type) {
+  const g = new THREE.Group();
+  const colour = type === 'green' ? 0x1f8a3a : 0xc8231b;
+  const main = mat(colour);
+  const dark = mat(0x222222, { roughness: 0.8 });
+  const white = mat(0xf2f2f2);
+
+  const hull = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.25, 1.2, 24), type === 'safe' ? white : main);
+  hull.position.y = 0.1;
+  const skirt = new THREE.Mesh(new THREE.CylinderGeometry(1.25, 0.8, 0.7, 24), dark);
+  skirt.position.y = -0.85;
+  g.add(hull, skirt);
+
+  if (type === 'safe') {
+    // Red and white vertical stripes on a sphere.
+    for (let i = 0; i < 8; i++) {
+      const seg = new THREE.Mesh(
+        new THREE.SphereGeometry(1.0, 8, 12, (i / 8) * Math.PI * 2, Math.PI / 4),
+        i % 2 ? white : main,
+      );
+      seg.position.y = 1.6;
+      g.add(seg);
+    }
+    const top = new THREE.Mesh(new THREE.SphereGeometry(0.35, 12, 8), main);
+    top.position.y = 3.1;
+    g.add(top);
+  } else {
+    // Lattice tower.
+    for (let i = 0; i < 3; i++) {
+      const a = (i / 3) * Math.PI * 2;
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 2.4, 6), main);
+      leg.position.set(Math.cos(a) * 0.45, 1.85, Math.sin(a) * 0.45);
+      leg.rotation.set(Math.sin(a) * 0.15, 0, -Math.cos(a) * 0.15);
+      g.add(leg);
+    }
+    const board = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.9, 0.08), main);
+    board.position.y = 2.2;
+    g.add(board);
+    const band = new THREE.Mesh(new THREE.BoxGeometry(1.12, 0.12, 0.1), mat(0xf5f5f0, { emissive: 0x555555 }));
+    band.position.y = 2.05;
+    g.add(band);
+    const top =
+      type === 'red'
+        ? new THREE.Mesh(new THREE.ConeGeometry(0.42, 0.7, 16), main)
+        : new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.38, 0.55, 16), main);
+    top.position.y = 3.35;
+    g.add(top);
+  }
+  const lamp = new THREE.Mesh(
+    new THREE.SphereGeometry(0.13, 10, 8),
+    new THREE.MeshStandardMaterial({ color: 0x111111, emissive: type === 'green' ? 0x22ff55 : type === 'red' ? 0xff2a2a : 0xffffff, emissiveIntensity: 0 }),
+  );
+  lamp.position.y = type === 'safe' ? 3.55 : 3.8;
+  g.add(lamp);
+  g.userData.lamp = lamp;
+  return g;
+}
+
+export class Buoys {
+  constructor(scene, ocean, spots) {
+    this.ocean = ocean;
+    this.group = new THREE.Group();
+    scene.add(this.group);
+    this.time = 0;
+    this.items = spots.map((s, i) => {
+      const mesh = makeBuoy(s.type);
+      this.group.add(mesh);
+      return { mesh, x: s.x, z: s.z, quat: new THREE.Quaternion(), flash: 2.5 + (i % 3) * 0.5, phase: i * 0.7 };
+    });
+    this._n = new THREE.Vector3();
+    this._q = new THREE.Quaternion();
+    this._up = new THREE.Vector3(0, 1, 0);
+  }
+
+  update(dt, origin) {
+    this.time += dt;
+    const blend = 1 - Math.exp(-dt * 4);
+    for (const b of this.items) {
+      const h = this.ocean.sampleHeight(b.x, b.z);
+      const n = this.ocean.sampleNormal(b.x, b.z, 1.2, this._n);
+      this._q.setFromUnitVectors(this._up, n);
+      b.quat.slerp(this._q, blend);
+      b.mesh.quaternion.copy(b.quat);
+      b.mesh.position.set(b.x - origin.x, h - 0.3, b.z - origin.z);
+      b.mesh.userData.lamp.material.emissiveIntensity = (this.time + b.phase) % b.flash < 0.4 ? 5 : 0;
+    }
+  }
+}
