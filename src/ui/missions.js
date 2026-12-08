@@ -46,7 +46,7 @@ export class MissionUI {
   }
 
   /** The Missions page of the pause menu. */
-  renderList(el, list, running, onStart, onAbandon) {
+  renderList(el, list, running, onStart, onAbandon, locked = () => null) {
     const best = loadBest();
     el.innerHTML = `
       ${running ? `<div class="mission-running">On a mission: <b>${esc(running.title)}</b> · ${fmtTime(running.time)} <button data-abandon>Abandon mission</button></div>` : ''}
@@ -54,14 +54,14 @@ export class MissionUI {
         ${list
           .map(
             (m) => `
-          <div class="mission-item">
+          <div class="mission-item ${locked(m.id) ? 'locked' : ''}">
             <div class="mission-boat">${esc(BOATS[m.boat] ?? m.boat)}</div>
             <div class="mission-name">${esc(m.title)}</div>
             <div class="mission-where">${esc(m.where)}</div>
             <div class="mission-blurb">${esc(m.blurb)}</div>
             <div class="mission-foot">
               <span class="mission-best">${best[m.id] ? `Best ${best[m.id].score}/100 · ${'★'.repeat(best[m.id].stars)}${'☆'.repeat(3 - best[m.id].stars)}` : 'Not flown yet'}</span>
-              <button data-start="${m.id}">Briefing ▸</button>
+              ${locked(m.id) ? `<span class="mission-best">🔒 ${esc(locked(m.id))}</span>` : `<button data-start="${m.id}">Briefing ▸</button>`}
             </div>
           </div>`,
           )

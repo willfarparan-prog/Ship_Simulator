@@ -2,6 +2,7 @@ import { drawChart, toScreen, toWorld, arrow, MAP_COLORS } from './mapdraw.js';
 import { OPTIONS, PRESETS, matchPreset } from './settings.js';
 import { project, unproject, formatLatLon, NM } from '../world/geo.js';
 import { PLACES } from '../world/places.js';
+import { PAD_ACTIONS } from './gamepad.js';
 
 // ---------------------------------------------------------------------------
 // Pause menu (Esc). Tabs:
@@ -9,9 +10,11 @@ import { PLACES } from '../world/places.js';
 //             set a waypoint (click it again to clear). Drag any boat to
 //             move it there, and the handle on your boat's bow to turn it.
 //   Graphics  draw distance, resolution, shadows and water effects
-//   Missions  docking and towing jobs, with a briefing and a score
-//             (ui/missions.js draws the page through o.renderMissions)
-//   Controls  the keys
+//   Missions  the tutorial, docking and towing jobs, with a briefing and
+//             a score (ui/missions.js draws the page through o.renderMissions)
+//   Career    the boats earned, free play, saved games (ui/career-page.js
+//             through o.renderCareer)
+//   Controls  the keys, gamepads and wheels
 // The sim stands still while it is open.
 // ---------------------------------------------------------------------------
 
@@ -21,6 +24,7 @@ const LABELS = {
   shadows: (v) => v[0].toUpperCase() + v.slice(1),
   preset: (v) => v[0].toUpperCase() + v.slice(1),
   traffic: (v) => v[0].toUpperCase() + v.slice(1),
+  volume: (v) => (v === '0' ? 'Off' : `${v}%`),
 };
 
 const TOGGLES = [
@@ -48,11 +52,12 @@ const KEYS = [
   ['G', 'Let go / weigh anchor'],
   ['L', 'Mission: send the lines ashore / pass or slip the towline'],
   ['C · − / =', 'Radar / chart · range'],
-  ['1 – 5', 'Tug · tanker · container ship · go-fast · superyacht'],
+  ['1 – 5', 'Tug · tanker · container ship · go-fast · superyacht (those you have earned)'],
   ['V', 'Camera: chase / bridge / free'],
   ['Drag · scroll', 'Look round · zoom'],
   ['M', 'Map'],
   ['Esc', 'Pause menu'],
+  ['Enter', 'Briefing or debrief: the main button'],
 ];
 
 export class Menu {
@@ -77,6 +82,7 @@ export class Menu {
         <nav class="menu-tabs">
           <button data-tab="map">Map</button>
           <button data-tab="missions">Missions</button>
+          <button data-tab="career">Career</button>
           <button data-tab="graphics">Graphics</button>
           <button data-tab="controls">Controls</button>
         </nav>
@@ -95,12 +101,14 @@ export class Menu {
         <div class="map-hint">Drag a boat to move it · drag the handle on your bow to turn it · click to set a waypoint · drag to pan · scroll to zoom</div>
       </section>
       <section class="menu-page" data-page="missions"><div class="missions"></div></section>
+      <section class="menu-page" data-page="career"><div class="career-page"></div></section>
       <section class="menu-page" data-page="graphics">
         <div class="settings"></div>
         <p class="settings-note">Draw distance and resolution make the biggest difference on a laptop.
         Auto resolution lowers the pixel count only when frames start running late.</p>
       </section>
       <section class="menu-page" data-page="controls">
+        <div class="pads"></div>
         <table class="keys">${KEYS.map(([k, d]) => `<tr><td><kbd>${k}</kbd></td><td>${d}</td></tr>`).join('')}</table>
       </section>`;
     document.body.appendChild(el);
@@ -124,6 +132,7 @@ export class Menu {
   }
 
   close() {
+    this.o.gamepad?.cancelLearn();
     this.isOpen = false;
     this.el.hidden = true;
     this.o.onOpenChange?.(false);
@@ -134,11 +143,70 @@ export class Menu {
     this.el.querySelectorAll('[data-tab]').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
     this.el.querySelectorAll('[data-page]').forEach((p) => (p.hidden = p.dataset.page !== tab));
     if (tab === 'missions') this.o.renderMissions?.(this.el.querySelector('.missions'));
+    if (tab === 'controls') this.renderPads();
+    if (tab === 'career') this.o.renderCareer?.(this.el.querySelector('.career-page'));
     if (tab === 'map') {
       this.resizeMap();
       if (!this.mapView) this.fit();
       this.drawMap();
     }
+  }
+
+  // --- Gamepads and wheels ---------------------------------------------------------
+
+  renderPads() {
+    const gp = this.o.gamepad;
+    const box = this.el.querySelector('.pads');
+    if (!gp) return;
+    const pads = gp.pads();
+    const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+    if (!pads.length) {
+      box.innerHTML = `<div class="pad-none">No gamepad or wheel found. Plug one in and press a button on it.</div>`;
+      return;
+    }
+    box.innerHTML = pads
+      .map((p) => {
+        const b = gp.bound(p);
+        const learned = [b?.steer && 'wheel', b?.throttle && 'throttle lever', b?.buttons && `${Object.keys(b.buttons).length} buttons`].filter(Boolean).join(', ');
+        return `
+        <div class="pad" data-pad="${p.index}">
+          <div class="pad-name">${esc(p.id.replace(/\s*\(.*\)\s*$/, '') || 'Controller')}</div>
+          <div class="pad-sub">${p.mapping === 'standard' ? 'Standard layout: left stick steers, triggers throttle, A horn, B all stop, X autopilot, Y camera, bumpers thruster, d-pad course and throttle, Start pause.' : 'Layout not known to the browser: teach it the wheel, the lever and the buttons.'}${learned ? ` <b>Taught:</b> ${learned}.` : ''}</div>
+          <div class="pad-tools">
+            <button data-learn="steer">Teach wheel</button>
+            <button data-learn="throttle">Teach throttle lever</button>
+            <select data-btn>${PAD_ACTIONS.map(([c, n]) => `<option value="${c}">${n}</option>`).join('')}</select>
+            <button data-learn="button">Teach button</button>
+            ${b ? '<button data-forget>Forget</button>' : ''}
+          </div>
+          <div class="pad-status"></div>
+        </div>`;
+      })
+      .join('');
+    box.querySelectorAll('.pad').forEach((el) => {
+      const index = Number(el.dataset.pad);
+      const pad = pads.find((p) => p.index === index);
+      const status = el.querySelector('.pad-status');
+      el.querySelectorAll('[data-learn]').forEach((btn) =>
+        btn.addEventListener('click', async () => {
+          let what = btn.dataset.learn;
+          if (what === 'button') what = `button:${el.querySelector('[data-btn]').value}`;
+          status.textContent =
+            what === 'steer'
+              ? 'Turn the wheel (or push the stick) fully to starboard and hold it…'
+              : what === 'throttle'
+                ? 'Push the lever (or pedal) fully ahead and hold it…'
+                : 'Press the button…';
+          const got = await gp.learn(index, what);
+          status.textContent = got ? `Got it: ${got}.` : 'Nothing moved: try again.';
+          if (got) setTimeout(() => this.isOpen && this.tab === 'controls' && this.renderPads(), 900);
+        }),
+      );
+      el.querySelector('[data-forget]')?.addEventListener('click', () => {
+        gp.forget(pad.id);
+        this.renderPads();
+      });
+    });
   }
 
   // --- Graphics ------------------------------------------------------------------
@@ -156,6 +224,7 @@ export class Menu {
       row('resolution', 'Resolution', OPTIONS.resolution) +
       row('shadows', 'Shadows', OPTIONS.shadows) +
       row('traffic', 'AI traffic<small>Ships and boats keeping the Rules of the Road</small>', OPTIONS.traffic) +
+      row('volume', 'Sound<small>Engines, water, wind and the VHF</small>', OPTIONS.volume) +
       TOGGLES.map(
         ([key, title, sub]) => `
         <div class="set-row" data-key="${key}">

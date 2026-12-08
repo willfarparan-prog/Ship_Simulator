@@ -35,6 +35,13 @@ import { ROUTES, inChannel } from './world/traffic-routes.js';
 import { TrafficView } from './world/traffic-view.js';
 import { Horn } from './ui/bridge.js';
 import { chartedDepth } from './world/channels.js';
+import { SoundSystem } from './audio/sound.js';
+import { RadioChatter } from './audio/radio.js';
+import { VHF_CHANNELS, TELEGRAPH } from './sim/systems.js';
+import { GamepadInput } from './ui/gamepad.js';
+import { Career, UNLOCKS } from './game/career.js';
+import { snapshot, restore, writeSave, readSave, deleteSave, listSaves } from './game/saves.js';
+import { renderCareer } from './ui/career-page.js';
 
 const KT = 0.514444; // m/s per knot
 
@@ -153,6 +160,28 @@ const traffic = new Traffic({
 });
 const trafficView = new TrafficView(scene, ocean, TRAFFIC_TYPES);
 const trafficHorn = new Horn();
+
+// --- Sound -----------------------------------------------------------------------
+// Engines, water, slamming, wind and the VHF (audio/sound.js). Browsers only
+// let sound start after a key press or a click.
+const sound = new SoundSystem();
+const radioChatter = new RadioChatter();
+let radioCh = -1;
+const wakeSound = () => sound.start();
+window.addEventListener('keydown', wakeSound);
+window.addEventListener('pointerdown', wakeSound);
+function radioUpdate(dt) {
+  const r = active.systems.radio;
+  if (r.ch !== radioCh) {
+    if (radioCh >= 0) sound.beep();
+    radioCh = r.ch;
+  }
+  const ch = VHF_CHANNELS[r.ch][0];
+  const msg = radioChatter.update(dt, ch, r.dual);
+  if (!msg) return;
+  sound.radio(msg.seconds, { loud: msg.quiet ? 0.5 : 1 });
+  if (msg.text) missionUI.toast(`<b>VHF ${msg.ch}</b> ${msg.text}`);
+}
 function nearPier(x, z, r) {
   for (const ob of pierObstacles) {
     if (x < ob.minX - r || x > ob.maxX + r || z < ob.minZ - r || z > ob.maxZ + r) continue;
@@ -231,6 +260,9 @@ function trafficEvents() {
     if (d > 3700) continue; // a ship's whistle carries about two miles
     const toYou = e.target?.id === `you:${active.def.id}`;
     if (toYou || d < 1800) missionUI.toast(`<b>${e.ship.name}</b>: ${e.text}${toYou ? '' : ` <span class="dim">(to ${e.target.name})</span>`}`);
+    // Ships talk on 13 as well as sounding their whistle.
+    const r = active.systems.radio;
+    if (toYou && VHF_CHANNELS[r.ch][0] === '13') sound.radio(2.5);
     // The whistle: deep for a ship, higher for a small boat; a short blast is one second.
     const f = e.ship.T.L > 150 ? 70 : e.ship.T.L > 60 ? 110 : 330;
     const vol = 0.2 * Math.max(0.1, 1 - d / 3700);
@@ -280,7 +312,14 @@ function setCameraMode(mode) {
   view.camera = mode;
   gui?.controllersRecursive().forEach((c) => c.updateDisplay());
 }
-function selectVessel(i) {
+function selectVessel(i, force = false) {
+  // Career: boats not yet earned stay locked (missions hand you theirs).
+  if (!force && !career.boatUnlocked(vessels[i].def.id)) {
+    missionUI.toast(`<b>${vessels[i].def.name}</b> is locked: ${UNLOCKS.boats[vessels[i].def.id]?.how ?? ''} (Esc, Career)`);
+    view.vessel = active.def.name;
+    gui?.controllersRecursive().forEach((c) => c.updateDisplay());
+    return;
+  }
   active = vessels[i];
   view.vessel = active.def.name;
   if (rig.mode === 'free') setCameraMode('chase');
@@ -292,7 +331,13 @@ function selectVessel(i) {
 const keys = new Set();
 window.addEventListener('keydown', (e) => {
   if (e.target instanceof HTMLInputElement) return;
-  if (missionUI.cardOpen) return; // a briefing or debrief is up: use its buttons
+  // A briefing or debrief is up: use its buttons (Enter or the pad's A
+  // takes the main one, the pad's B goes back to the list).
+  if (missionUI.cardOpen) {
+    if (!e.repeat && (e.code === 'Enter' || e.code === 'KeyH')) missionUI.card.querySelector('.go')?.click();
+    if (!e.repeat && e.code === 'KeyZ') missionUI.card.querySelector('[data-act="menu"]')?.click();
+    return;
+  }
   if (e.code === 'Escape' || e.code === 'KeyP') {
     menu.toggle();
     return;
@@ -328,6 +373,66 @@ window.addEventListener('blur', () => {
   for (const v of vessels) v.systems.thrusterCmd = 0;
 });
 
+// Gamepads and wheels (ui/gamepad.js): the buttons press keys, the sticks,
+// triggers, wheel and lever are read here each frame.
+const career = new Career();
+const gamepad = new GamepadInput({
+  key: (code, down) => window.dispatchEvent(new KeyboardEvent(down ? 'keydown' : 'keyup', { code })),
+  onChange: () => menu?.isOpen && menu.tab === 'controls' && menu.show('controls'),
+});
+let padIn = { steer: null, throttle: null, look: null, any: false };
+let padSteerPrev = null;
+let padLeverPrev = null;
+let padTrig = 0;
+function padHelm(dt) {
+  if (!padIn.any) return;
+  const v = active;
+  const sys = v.systems;
+  if (padIn.look) {
+    if (rig.mode === 'bridge') {
+      rig.lookYaw -= padIn.look.x * 1.8 * dt;
+      rig.lookPitch = THREE.MathUtils.clamp(rig.lookPitch - padIn.look.y * 1.2 * dt, -1.2, 1.2);
+    } else {
+      rig.orbitYaw -= padIn.look.x * 2.2 * dt;
+      rig.orbitPitch = THREE.MathUtils.clamp(rig.orbitPitch + padIn.look.y * 1.2 * dt, -0.05, 1.4);
+    }
+  }
+  // The wheel: where the stick (or the wheel) is, the helm is. It only
+  // takes over when it moves, so the keys and the autopilot still work.
+  if (padIn.steer != null) {
+    const moved = padSteerPrev == null || Math.abs(padIn.steer - padSteerPrev) > 0.01;
+    if (Math.abs(padIn.steer) > 0.02 && sys.ap.mode !== 'off') {
+      sys.ap.mode = 'off';
+      sys.flash('Autopilot off - hand steering');
+    }
+    if (moved || Math.abs(padIn.steer) > 0.02) v.steerCmd = padIn.steer;
+    padSteerPrev = padIn.steer;
+  }
+  const t = padIn.throttle;
+  if (!t) return;
+  if (t.set != null) {
+    // A lever: ships go to the nearest telegraph order.
+    if (padLeverPrev == null || Math.abs(t.set - padLeverPrev) > 0.01) {
+      if (sys.telegraph) {
+        let best = 0;
+        TELEGRAPH.forEach(([, f], i) => Math.abs(f - t.set) < Math.abs(TELEGRAPH[best][1] - t.set) && (best = i));
+        if (best !== sys.order) sys.setOrder(best);
+      } else v.throttleCmd = t.set;
+      padLeverPrev = t.set;
+    }
+  } else if (t.rate != null) {
+    if (sys.telegraph) {
+      // One order per pull of a trigger.
+      const st = t.rate > 0.6 ? 1 : t.rate < -0.6 ? -1 : 0;
+      if (st && st !== padTrig) sys.stepOrder(st);
+      padTrig = st;
+    } else if (Math.abs(t.rate) > 0.05) {
+      const tRate = v.def.physics.autoCenter ? 0.8 : 0.4;
+      v.throttleCmd = THREE.MathUtils.clamp(v.throttleCmd + t.rate * tRate * dt, -1, 1);
+    }
+  }
+}
+
 function helm(dt) {
   if (rig.mode === 'free') return;
   const v = active;
@@ -352,6 +457,7 @@ function helm(dt) {
   if (left) v.steerCmd = Math.max(-1, v.steerCmd - sRate * dt);
   if (right) v.steerCmd = Math.min(1, v.steerCmd + sRate * dt);
   if (p.autoCenter && !left && !right && !sys.helmHeld && sys.ap.mode === 'off') v.steerCmd *= Math.exp(-dt * 6);
+  padHelm(dt); // after the keys, so a stick held over isn't centred by them
 }
 
 function applySun() {
@@ -479,6 +585,7 @@ function applySettings(s) {
   if (!s.wakeSim) ocean.clearWake();
   minimap.visible = s.minimap;
   traffic.setDensity(s.traffic);
+  sound.setVolume(Number(s.volume ?? 75) / 100);
   trafficView.visible = s.traffic !== 'off';
   redraw = true;
 }
@@ -489,6 +596,7 @@ const helpPanel = document.getElementById('help');
 const mapWorld = () => ({ land, buildings, buoys: CHANNEL_BUOYS, vessels, traffic: traffic.ships, active, waypoint, marks: mission?.marks });
 const menu = new Menu({
   getWorld: mapWorld,
+  gamepad,
   settings,
   onSettings: (s) => {
     applySettings(s);
@@ -499,7 +607,8 @@ const menu = new Menu({
     missionUI.renderList(el, MISSIONS, missionRunning() ? mission : null, startMission, () => {
       endMission();
       menu.show('missions');
-    }),
+    }, (id) => (career.missionUnlocked(id) ? null : UNLOCKS.missions[id]?.how ?? 'Locked')),
+  renderCareer: (el) => renderCareerPage(el),
   // Dragged on the pause map: drop the boat there, stopped, in the nearest
   // clear water (the wake trails and the wave simulation start afresh when
   // a boat jumps).
@@ -548,8 +657,11 @@ ocean.depthAt = chartedDepth({ seabed: (x, z) => ocean.seabedAt(x, z, _sb).depth
 
 const missionWorld = {
   vessel: (id) => vessels.find((v) => v.def.id === id),
+  get cameraMode() {
+    return rig.mode;
+  },
   drive(id) {
-    selectVessel(vessels.findIndex((v) => v.def.id === id));
+    selectVessel(vessels.findIndex((v) => v.def.id === id), true);
     if (rig.mode === 'free') setCameraMode('chase');
   },
   place(v, x, z, heading) {
@@ -607,6 +719,7 @@ const missionUI = new MissionUI({
 });
 
 function startMission(id) {
+  if (!career.missionUnlocked(id)) return;
   endMission();
   missionEntry = MISSIONS.find((m) => m.id === id);
   if (!missionEntry) return;
@@ -654,6 +767,51 @@ function checkMissionEnd() {
   redraw = true;
   gui.hide();
   missionUI.showDebrief(mission, mission.debrief());
+  // Career: anything this job has earned.
+  const names = career.newlyUnlocked().map((u) => (u.kind === 'boats' ? vessels.find((v) => v.def.id === u.id)?.def.name : MISSIONS.find((m) => m.id === u.id)?.title)).filter(Boolean);
+  if (names.length) missionUI.card.querySelector('.mc-head')?.insertAdjacentHTML('beforeend', `<div class="mc-unlock">Unlocked: ${names.join(' · ')}</div>`);
+}
+
+// --- Career and saved games ---------------------------------------------------------
+
+function renderCareerPage(el) {
+  renderCareer(el, {
+    career,
+    fleet: FLEET,
+    saves: listSaves(),
+    canSave: missionRunning() ? 'You can\'t save in the middle of a mission.' : null,
+    onFreePlay(on) {
+      career.setFreePlay(on);
+      if (!career.boatUnlocked(active.def.id)) selectVessel(vessels.findIndex((v) => v.def.id === 'speedboat'), true);
+      renderCareerPage(el);
+    },
+    onSave(slot) {
+      if (missionRunning()) return;
+      writeSave(slot, snapshot({ vessels, active, cameraMode: rig.mode, waypoint, where: zoneAt(active.pos.x, active.pos.z) }));
+      renderCareerPage(el);
+    },
+    onLoad(slot) {
+      const snap = readSave(slot);
+      if (!snap) return;
+      endMission();
+      const r = restore(snap, { vessels, place: missionWorld.place });
+      selectVessel(Math.max(0, vessels.findIndex((v) => v.def.id === r.activeId)), true);
+      setCameraMode(r.cameraMode ?? 'chase');
+      waypoint = r.waypoint;
+      if (settings.wakeSim) wakeSim.reset(active);
+      menu.close();
+      missionUI.toast(`Loaded slot ${slot}: <b>${snap.meta.boat}</b>`);
+    },
+    onDelete(slot) {
+      deleteSave(slot);
+      renderCareerPage(el);
+    },
+    onReset() {
+      career.resetProgress();
+      if (!career.boatUnlocked(active.def.id)) selectVessel(vessels.findIndex((v) => v.def.id === 'speedboat'), true);
+      renderCareerPage(el);
+    },
+  });
 }
 
 function waypointInfo() {
@@ -771,6 +929,8 @@ const _look = new THREE.Vector3();
 function frame() {
   requestAnimationFrame(frame);
   const frameTime = clock.getDelta();
+  padIn = gamepad.poll(Math.min(frameTime, 0.1));
+  if (sound.paused !== paused) sound.setPaused(paused);
   // Paused: the world stands still; draw only when a setting changed.
   if (paused) {
     if (redraw) {
@@ -909,6 +1069,8 @@ function frame() {
   underwater.render(renderer, scene, camera, ocean);
   renderer.render(scene, camera);
   updateHud(dt, waterH);
+  sound.update(dt, { v: active, camDist: active.body.position.distanceTo(camera.position), inside: rig.mode === 'bridge' });
+  radioUpdate(dt);
   missionUI.update(dt, mission);
   bridge.update(dt, { vessel: active, mode: rig.mode, world: mapWorld(), ocean, sky, waypoint });
   active.cockpit.update(dt, { ocean, sky, world: mapWorld(), bridge, inside: rig.mode === 'bridge', daylight });
@@ -928,7 +1090,9 @@ function frame() {
     });
   }
 }
+// A new career starts in the go-fast.
+if (!career.boatUnlocked(active.def.id)) selectVessel(vessels.findIndex((v) => v.def.id === 'speedboat'), true);
 requestAnimationFrame(frame);
 
 // Handy for poking at things from the browser console.
-window.sim = { traffic, trafficView, get mission() { return mission; }, startMission, endMission, missionWorld, missionUI, bowWaves, resolution, wakeSim, spray, land, buildings, shelter, menu, settings, get waypoint() { return waypoint; }, ocean, sky, camera, controls, rig, origin, renderer, vessels, get active() { return active; }, selectVessel, setCameraMode };
+window.sim = { sound, gamepad, career, traffic, trafficView, get mission() { return mission; }, startMission, endMission, missionWorld, missionUI, bowWaves, resolution, wakeSim, spray, land, buildings, shelter, menu, settings, get waypoint() { return waypoint; }, ocean, sky, camera, controls, rig, origin, renderer, vessels, get active() { return active; }, selectVessel, setCameraMode };

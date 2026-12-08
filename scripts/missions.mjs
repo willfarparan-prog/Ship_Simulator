@@ -61,6 +61,7 @@ function setup(entry) {
   const world = {
     vessel: (id) => boats[id],
     drive: () => {},
+    cameraMode: 'chase',
     place(v, x, z, heading) {
       v.throttleCmd = v.engine = v.steerCmd = v.steer = 0;
       v.place(x, z, heading);
@@ -109,6 +110,30 @@ function holdHeading(v, hdg, gain = 20) {
 }
 
 const ROBOTS = {
+  // A learner who does what the tutorial says: throttle, steer for the
+  // buoy, change view, open up, run the channel on the line, slow, stop.
+  tutorial({ mission, world, tick }) {
+    const v = mission.v;
+    const buoy = mission.marks[0];
+    for (let i = 0; i < 12 * 60 / TICK && mission.status === 'running'; i++) {
+      const id = mission.current?.id;
+      if (id === 'throttle') v.throttleCmd = 0.4;
+      if (id === 'buoy') holdHeading(v, bearing(buoy.x - v.pos.x, buoy.z - v.pos.z), 40);
+      if (id === 'camera') world.cameraMode = 'bridge';
+      if (id === 'speed' || id === 'channel') {
+        v.throttleCmd = 0.5;
+        // On the channel line: aim at a point 300 m ahead on it.
+        holdHeading(v, bearing(-300, buoy.z - v.pos.z), 40);
+      }
+      if (id === 'slow' || id === 'stop') {
+        // A touch astern to take the way off, then neutral.
+        v.throttleCmd = v.speed > (id === 'stop' ? 0.6 : 5.5) * KT ? -0.3 : 0;
+        v.steerCmd = 0;
+      }
+      tick();
+    }
+  },
+
   // Arrive off the berth, drift in sideways onto the fenders, send the
   // lines, wait for the crew to make fast.
   'dock-yacht'({ mission, world, tick }) {
