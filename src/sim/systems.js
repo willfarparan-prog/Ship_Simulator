@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import { Vector3, MathUtils } from './math.js';
 
 // ---------------------------------------------------------------------------
 // The boat's own systems, the things a skipper works from the helm:
@@ -116,8 +116,8 @@ export const VHF_CHANNELS = [
   ['WX1', 'NOAA weather'],
 ];
 
-const _v = new THREE.Vector3();
-const _b = new THREE.Vector3();
+const _v = new Vector3();
+const _b = new Vector3();
 const wrap = (a) => ((((a + 180) % 360) + 360) % 360) - 180;
 
 export class Systems {
@@ -147,17 +147,11 @@ export class Systems {
     this.radio = { ch: 0, power: 'hi', dual: false };
     this.alarms = [];
 
-    // Navigation lights: this boat's own copies of the lamp materials, so
-    // switching them off here leaves the other boats lit.
-    this.lamps = [];
-    this.underwaterLamps = [];
-    vessel.model.traverse((o) => {
-      if (!o.isMesh || !o.material || o.material.emissiveIntensity !== 3) return;
-      o.material = o.material.clone();
-      (o.material.emissive.getHex() === 0x3fd0ff ? this.underwaterLamps : this.lamps).push(o.material);
-    });
+    // Navigation lights: on or off here; the boat's model shows it
+    // (vessels/vessel.js). hasUnderwaterLights is set by the model too.
     this.lights = true;
     this.underwaterLights = true;
+    this.hasUnderwaterLights = false;
 
     // Thruster position in body coordinates (from the CG).
     const h = vessel.def.hull;
@@ -166,7 +160,7 @@ export class Systems {
       this.thrusterY = h.T * 0.4 - vessel.cg.y;
     }
     // Where the anchor chain leaves the bow (hawse pipe).
-    this.bow = new THREE.Vector3(0, h.deck(0.03) - 0.5, -h.L / 2 + 0.03 * h.L).sub(vessel.cg);
+    this.bow = new Vector3(0, h.deck(0.03) - 0.5, -h.L / 2 + 0.03 * h.L).sub(vessel.cg);
   }
 
   // --- Engines --------------------------------------------------------------
@@ -203,11 +197,11 @@ export class Systems {
 
   /** Ship's telegraph: one step up (+1) or down (-1). */
   stepOrder(d) {
-    this.order = THREE.MathUtils.clamp(this.order + d, 0, TELEGRAPH.length - 1);
+    this.order = MathUtils.clamp(this.order + d, 0, TELEGRAPH.length - 1);
     this.v.throttleCmd = TELEGRAPH[this.order][1];
   }
   setOrder(i) {
-    this.order = THREE.MathUtils.clamp(i, 0, TELEGRAPH.length - 1);
+    this.order = MathUtils.clamp(i, 0, TELEGRAPH.length - 1);
     this.v.throttleCmd = TELEGRAPH[this.order][1];
   }
 
@@ -302,11 +296,9 @@ export class Systems {
 
   setLights(on) {
     this.lights = on;
-    for (const m of this.lamps) m.emissiveIntensity = on ? 3 : 0;
   }
   setUnderwaterLights(on) {
     this.underwaterLights = on;
-    for (const m of this.underwaterLamps) m.emissiveIntensity = on ? 3 : 0;
   }
 
   flash(text) {
@@ -360,7 +352,7 @@ export class Systems {
     this.fuel = Math.max(0, this.fuel - (this.burn * dt) / 3600);
 
     // Bow thruster spins up over a couple of seconds.
-    if (cfg.bowThruster) this.thruster += THREE.MathUtils.clamp(this.thrusterCmd - this.thruster, -dt * 0.6, dt * 0.6);
+    if (cfg.bowThruster) this.thruster += MathUtils.clamp(this.thrusterCmd - this.thruster, -dt * 0.6, dt * 0.6);
 
     // Rate of turn (deg/min), smoothed.
     const hdg = v.heading;
@@ -399,10 +391,10 @@ export class Systems {
       const err = wrap(ap.course - hdg);
       const p = v.def.physics;
       // Slow ships need a long look ahead (counter-rudder), small boats little.
-      const td = THREE.MathUtils.clamp(h.L / 7, 1.5, 32);
+      const td = MathUtils.clamp(h.L / 7, 1.5, 32);
       const kp = h.L > 100 ? 1.2 : 1.6;
       const limit = Math.min(p.maxSteer, h.L > 100 ? 20 : 25);
-      const rudder = THREE.MathUtils.clamp(kp * err - td * (this.rot / 60) * kp, -limit, limit);
+      const rudder = MathUtils.clamp(kp * err - td * (this.rot / 60) * kp, -limit, limit);
       v.steerCmd = rudder / p.maxSteer;
       ap.alarm = Math.abs(err) > 20 && Math.abs(this.rot) < 20 ? 'Off course' : '';
     }
@@ -446,7 +438,7 @@ export function thrusterForce(sys, u, FB, TB) {
   const bt = sys.cfg.bowThruster;
   if (!bt || Math.abs(sys.thruster) < 0.01) return; // electric, from the generators
   // Tunnel thrusters lose grip as the boat gathers way.
-  const eff = THREE.MathUtils.clamp(1 - Math.abs(u) / (5 * KT), 0, 1);
+  const eff = MathUtils.clamp(1 - Math.abs(u) / (5 * KT), 0, 1);
   const fx = sys.thruster * bt.force * eff;
   FB.x += fx;
   TB.y += sys.thrusterZ * fx;

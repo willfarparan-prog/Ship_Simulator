@@ -6,6 +6,7 @@ import { FlyControls } from './controls.js';
 import { Buoys } from './buoys.js';
 import { CameraRig } from './camera-rig.js';
 import { Vessel } from './vessels/vessel.js';
+import { TICK } from './sim/vessel-sim.js';
 import { FLEET } from './vessels/fleet.js';
 import { collideStatic, collidePair } from './world/collision.js';
 import { Land } from './world/land.js';
@@ -489,6 +490,7 @@ window.addEventListener('resize', () => {
 });
 
 const clock = new THREE.Clock();
+let tickAcc = 0; // time not yet simulated, less than one physics tick
 const _look = new THREE.Vector3();
 function frame() {
   requestAnimationFrame(frame);
@@ -511,20 +513,35 @@ function frame() {
   ocean.update(dt, camera, origin);
 
   helm(dt);
-  for (const v of vessels) {
-    v.systems.update(dt, { ocean, waypoint }); // engines, autopilot, anchor...
-    v.ownWake = v === active;
-    v.step(dt);
-    const shore = land.obstaclesNear(v.pos.x, v.pos.z, v.radius + 10);
-    v.impact = Math.max(v.impact * Math.exp(-dt * 1.5), collideStatic(v, shore));
-  }
-  for (let i = 0; i < vessels.length; i++) {
-    for (let j = i + 1; j < vessels.length; j++) {
-      const hit = collidePair(vessels[i], vessels[j]);
-      if (hit) vessels[i].impact = vessels[j].impact = Math.max(vessels[i].impact, hit);
+  // Boats move in fixed physics ticks (TICK, sim/vessel-sim.js), however
+  // fast frames come, so the same helm gives the same motion on any screen.
+  // The ticks run up to one tick behind the frame and sample the sea at
+  // their own moment; each boat is then drawn blended between its last two
+  // ticks (vessels/vessel.js).
+  for (const v of vessels) v.physicsPose();
+  tickAcc += dt;
+  let tickTime = ocean.time - tickAcc;
+  while (tickAcc >= TICK) {
+    tickAcc -= TICK;
+    tickTime += TICK;
+    ocean.setSampleTime(tickTime);
+    for (const v of vessels) {
+      v.savePrevPose();
+      v.ownWake = v === active;
+      v.tick(TICK, { ocean, waypoint }); // engines, autopilot, anchor, then motion
+      const shore = land.obstaclesNear(v.pos.x, v.pos.z, v.radius + 10);
+      v.impact = Math.max(v.impact * Math.exp(-TICK * 1.5), collideStatic(v, shore));
+    }
+    for (let i = 0; i < vessels.length; i++) {
+      for (let j = i + 1; j < vessels.length; j++) {
+        const hit = collidePair(vessels[i], vessels[j]);
+        if (hit) vessels[i].impact = vessels[j].impact = Math.max(vessels[i].impact, hit);
+      }
     }
   }
+  ocean.setSampleTime(ocean.time);
   for (const v of vessels) {
+    v.renderPose(tickAcc / TICK);
     v.syncRender(origin);
     v.animate(dt);
   }

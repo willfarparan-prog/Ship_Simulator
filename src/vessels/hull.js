@@ -1,4 +1,10 @@
 import * as THREE from 'three';
+import { sectionPoints, widthAt, deckHeight } from '../sim/hull-shape.js';
+
+// The shape maths (sections, deck heights, buoyancy pillars, waterline
+// points) lives in sim/hull-shape.js; it is re-exported here for the
+// model builders.
+export { sectionPoints, widthAt, deckHeight, buildPillars, smooth, waterlinePoints } from '../sim/hull-shape.js';
 
 // ---------------------------------------------------------------------------
 // Procedural hulls.
@@ -16,62 +22,6 @@ import * as THREE from 'three';
 // Model coordinates: x = starboard, y = up from the keel baseline,
 // z = aft (the bow points toward -Z).
 // ---------------------------------------------------------------------------
-
-/** Cross-section points from the keel centreline (x = 0) up to the deck edge. */
-export function sectionPoints(sec, w, keel, deck, n = 14) {
-  const pts = [];
-  const H = Math.max(deck - keel, 0.01);
-  if (sec.type === 'chine') {
-    // Straight V bottom out to the chine, then a slightly flared topside.
-    const cx = w * (sec.chine ?? 0.85);
-    const cy = Math.min(keel + cx * Math.tan(sec.deadrise), deck - 0.05 * H);
-    const nb = Math.ceil(n * 0.55);
-    for (let i = 0; i <= nb; i++) {
-      const t = i / nb;
-      pts.push({ x: cx * t, y: keel + (cy - keel) * t });
-    }
-    const nt = n - nb;
-    for (let i = 1; i <= nt; i++) {
-      const t = i / nt;
-      pts.push({ x: cx + (w - cx) * Math.pow(t, 0.7), y: cy + (deck - cy) * t });
-    }
-    return pts;
-  }
-  const e = 2 / sec.n;
-  for (let i = 0; i <= n; i++) {
-    const a = (i / n) * (Math.PI / 2);
-    pts.push({ x: w * Math.pow(Math.sin(a), e), y: deck - H * Math.pow(Math.cos(a), e) });
-  }
-  return pts;
-}
-
-/** Height of the hull bottom at half-breadth x on a section. */
-function bottomAt(pts, x) {
-  if (x <= pts[0].x) return pts[0].y;
-  for (let i = 1; i < pts.length; i++) {
-    if (pts[i].x >= x) {
-      const a = pts[i - 1];
-      const b = pts[i];
-      const t = (x - a.x) / Math.max(b.x - a.x, 1e-6);
-      return a.y + (b.y - a.y) * t;
-    }
-  }
-  return pts[pts.length - 1].y;
-}
-
-/** Half breadth of a section at height y. */
-export function widthAt(pts, y) {
-  if (y <= pts[0].y) return 0;
-  for (let i = 1; i < pts.length; i++) {
-    if (pts[i].y >= y) {
-      const a = pts[i - 1];
-      const b = pts[i];
-      const t = (y - a.y) / Math.max(b.y - a.y, 1e-6);
-      return a.x + (b.x - a.x) * t;
-    }
-  }
-  return pts[pts.length - 1].x;
-}
 
 const _c = new THREE.Color();
 
@@ -231,14 +181,6 @@ export function paintLivery(spec) {
   return t;
 }
 
-/** Height of the deck at s, x (camber: spec.camber metres at the centreline). */
-export function deckHeight(spec, s, x = 0) {
-  const w = Math.max(spec.halfWidth(s), 1e-3);
-  const c = typeof spec.camber === 'function' ? spec.camber(s) : (spec.camber ?? 0);
-  const f = Math.min(Math.abs(x) / w, 1);
-  return spec.deck(s) + c * (1 - f * f);
-}
-
 /**
  * Points along one side of the deck edge from s0 to s1 (side +1 starboard,
  * -1 port), moved inboard by `inset` and down by `drop`. [x, y, z] lists.
@@ -262,65 +204,6 @@ export function deckOutline(spec, n = 80, inset = 0, drop = 0) {
   for (let i = n - 1; i > 0; i--) {
     const p = pts[i];
     pts.push(new THREE.Vector3(-p.x, p.y, p.z));
-  }
-  return pts;
-}
-
-/**
- * Buoyancy "pillars": a grid of vertical columns under the hull. Each one
- * knows its footprint area, the height of the hull bottom beneath it and the
- * deck above it. Model coordinates.
- */
-export function buildPillars(spec, nz, nx) {
-  const { L, T } = spec;
-  const pillars = [];
-  const dz = L / nz;
-  for (let k = 0; k < nz; k++) {
-    const s = (k + 0.5) / nz;
-    const w = spec.halfWidth(s);
-    const keel = spec.keel(s);
-    const deck = spec.deck(s);
-    if (w < 0.02) continue;
-    const pts = sectionPoints(spec.section(s), w, keel, deck, 40);
-    const yRef = THREE.MathUtils.clamp(T, keel + 0.15 * (deck - keel), deck);
-    const half = Math.max(widthAt(pts, yRef), 0.05);
-    const dx = (2 * half) / nx;
-    for (let j = 0; j < nx; j++) {
-      const x = -half + (j + 0.5) * dx;
-      const bottom = bottomAt(pts, Math.abs(x));
-      pillars.push({ x, y: bottom, z: -L / 2 + s * L, area: dx * dz, top: deck });
-    }
-  }
-  return pillars;
-}
-
-// Handy shape helpers ---------------------------------------------------------
-
-export const smooth = (e0, e1, x) => {
-  const t = THREE.MathUtils.clamp((x - e0) / (e1 - e0), 0, 1);
-  return t * t * (3 - 2 * t);
-};
-
-/**
- * Points around the hull at the waterline (model coordinates), used for
- * collisions. Bow tip, both sides, stern corners.
- */
-export function waterlinePoints(spec, n = 12) {
-  const pts = [];
-  for (let k = 0; k <= n; k++) {
-    const s = k / n;
-    const w = spec.halfWidth(s);
-    const keel = spec.keel(s);
-    const deck = spec.deck(s);
-    const z = -spec.L / 2 + s * spec.L;
-    if (w < 0.05) {
-      pts.push({ x: 0, y: spec.T, z });
-      continue;
-    }
-    const sec = sectionPoints(spec.section(s), w, keel, deck, 30);
-    const yRef = Math.min(Math.max(spec.T, keel + 0.1), deck);
-    const hw = Math.max(widthAt(sec, yRef), w * 0.6);
-    pts.push({ x: hw, y: spec.T, z }, { x: -hw, y: spec.T, z });
   }
   return pts;
 }

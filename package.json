@@ -6,7 +6,9 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "reference": "node scripts/reference.mjs",
+    "reference:update": "node scripts/reference.mjs --update"
   },
   "dependencies": {
     "three": "^0.187.0"

@@ -1,5 +1,5 @@
 import { drawChart } from './mapdraw.js';
-import { TELEGRAPH, VHF_CHANNELS } from '../vessels/systems.js';
+import { TELEGRAPH, VHF_CHANNELS } from '../sim/systems.js';
 import { unproject, formatLatLon, NM } from '../world/geo.js';
 import './bridge.css';
 
@@ -390,7 +390,7 @@ export class Bridge {
     const sw = el('div', 'bbtns');
     this.lightBtn = btn('', 'Navigation lights (N)', () => s.setLights(!s.lights));
     sw.appendChild(this.lightBtn);
-    if (s.underwaterLamps.length) {
+    if (s.hasUnderwaterLights) {
       this.uwBtn = btn('', 'Underwater lights', () => s.setUnderwaterLights(!s.underwaterLights));
       sw.appendChild(this.uwBtn);
     } else this.uwBtn = null;

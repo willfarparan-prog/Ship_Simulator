@@ -952,6 +952,16 @@ export class Ocean {
 
   // --- CPU queries (world coordinates, doubles) ---------------------------
 
+  /**
+   * The moment the CPU queries below describe. update() sets it to now; the
+   * physics ticks (sim/vessel-sim.js) run a little behind the frame and set
+   * their own time here, then put it back. Within the CPU copies' window
+   * (a few tenths of a second either side of now).
+   */
+  setSampleTime(t) {
+    this.fft.pick(t);
+  }
+
   /** Displacement of the surface point that started at (x0, z0). */
   displacement(x0, z0, out = { x: 0, y: 0, z: 0 }) {
     const sh = this.shelterAt(x0, z0);

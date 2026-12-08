@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { deckHeight } from '../vessels/hull.js';
+import { deckHeight, gunwaleHeight } from '../sim/hull-shape.js';
 
 // ---------------------------------------------------------------------------
 // Keep the sea out of the hulls. The water surface is one big sheet, so in a
@@ -12,11 +12,7 @@ import { deckHeight } from '../vessels/hull.js';
 // above the lid, so it shows, and it pours onto the deck (deckwater.js).
 // ---------------------------------------------------------------------------
 
-/** Height of the gunwale (watertight edge) at station s, model coords. */
-export function gunwaleHeight(h, s) {
-  const b = h.bulwark ? h.bulwark(s) : 0;
-  return h.deck(s) + (b > 0 ? b - 0.05 : 0);
-}
+export { gunwaleHeight } from '../sim/hull-shape.js';
 
 export function addWaterMask(v) {
   const h = v.def.hull;
