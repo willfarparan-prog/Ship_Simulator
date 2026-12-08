@@ -35,6 +35,12 @@ import { ROUTES, inChannel } from './world/traffic-routes.js';
 import { TrafficView } from './world/traffic-view.js';
 import { Horn } from './ui/bridge.js';
 import { chartedDepth } from './world/channels.js';
+import { Weather, STORIES, heightScaleFor } from './sim/weather.js';
+import { angleTo } from './sim/colregs.js';
+import { WeatherView, daylightFor } from './world/weather-view.js';
+import { NightSky } from './world/night-sky.js';
+import { FleetLights } from './world/nav-glow.js';
+import { WeatherPage, loadWeatherPrefs, nowLine } from './ui/weather-page.js';
 import { SoundSystem } from './audio/sound.js';
 import { RadioChatter } from './audio/radio.js';
 import { VHF_CHANNELS, TELEGRAPH } from './sim/systems.js';
@@ -258,6 +264,10 @@ function trafficEvents() {
       continue;
     }
     if (d > 3700) continue; // a ship's whistle carries about two miles
+    if (e.kind === 'fog') {
+      fogSignal(e, d);
+      continue;
+    }
     const toYou = e.target?.id === `you:${active.def.id}`;
     if (toYou || d < 1800) missionUI.toast(`<b>${e.ship.name}</b>: ${e.text}${toYou ? '' : ` <span class="dim">(to ${e.target.name})</span>`}`);
     // Ships talk on 13 as well as sounding their whistle.
@@ -283,6 +293,168 @@ bowWaves.spray = spray; // the bow wave's crest throws spray as it tumbles
 bowWaves.wakeSim = wakeSim; // and slams leave white water on the sea
 let wakeWasOn = true; // to restart the wake simulation cleanly after it was off
 
+
+// --- Weather ---------------------------------------------------------------------
+// The day goes on and the weather changes (sim/weather.js): the wind builds
+// and veers, squalls drift through, fog closes in. The boats feel the wind
+// where they are at once; the waves follow a wind averaged over a quarter of
+// an hour, and the FFT sea is rebuilt in small steps as it changes (its tile
+// size stays put, so the waves grow rather than jump). Drawn by
+// world/weather-view.js (fog veil, rain, squall shafts), world/night-sky.js
+// (stars, moon) and the lights in world/nav-glow.js.
+const weatherPrefs = loadWeatherPrefs();
+const weather = new Weather({ story: weatherPrefs.story, startHour: weatherPrefs.startHour, seed: (Date.now() / 1000) | 0 });
+let clockRate = Number(weatherPrefs.clock);
+const weatherView = new WeatherView(scene, sky.envScene);
+const nightSky = new NightSky(scene);
+const fleetLights = new FleetLights(scene, vessels);
+const lightDir = new THREE.Vector3().copy(sky.sunDir); // the sun by day, the moon by night
+const _sunCol = new THREE.Color();
+const CLEAR_WX = { windSpeed: 0, windFrom: 0, rain: 0, visibility: 30000, fogVis: Infinity, clouds: 0, squall: 0 };
+let wxLocal = { ...CLEAR_WX }; // the weather where you are
+let wxLight = 1; // daylight after cloud, 0..1
+let wxNight = 0; // for the lights: 0 day .. 1 night (or thick weather)
+let seaBuilt = null; // the sea the waves were last built for
+let seaBuiltAt = -1e9;
+let skyFull = { hour: -99, clouds: -1 }; // the sky last fully rebuilt for
+let wxClock = 0; // real seconds, to pace the rebuilds
+let wxDriving = false; // the weather drove the sea last frame
+let lightsTold = false;
+const _wxAt = {};
+ocean.forecast = () => (weatherDriving() ? weather.forecast() : null); // read out on the VHF's WX channel
+traffic.env.visibility = (x, z) => (weatherDriving() ? weather.at(x, z, _wxAt).visibility : Infinity);
+
+function weatherDriving() {
+  return weatherPrefs.mode === 'changing' && !missionRunning();
+}
+const hourDiff = (a, b) => ((((a - b + 12) % 24) + 24) % 24) - 12;
+// Crests sharpen as the wind rises (the presets' values in between).
+const chopFor = (kts) => (kts < 18 ? 0.4 + ((kts - 4) / 14) * 0.35 : Math.min(0.95, 0.75 + ((kts - 18) / 32) * 0.2));
+
+/** Once a frame: the clock, the weather, and the sea, sky and light it makes. */
+function weatherTick(dt, focus) {
+  wxClock += dt;
+  const wdt = dt * clockRate;
+  const driving = weatherDriving();
+  if (driving) {
+    weather.update(wdt, focus);
+    wxLocal = weather.local;
+    // The wind the boats feel, at once.
+    ocean.params.windSpeed = wxLocal.windSpeed;
+    ocean.params.windFrom = wxLocal.windFrom;
+    // The waves: rebuilt when the sea's wind has moved on, at most every 20 s.
+    const s = weather.sea;
+    const moved =
+      !seaBuilt ||
+      !wxDriving ||
+      Math.abs(s.windSpeed - seaBuilt.windSpeed) > 0.75 ||
+      Math.abs(angleTo(s.windFrom, seaBuilt.windFrom)) > 8 ||
+      Math.abs(s.swellHeight - seaBuilt.swellHeight) > 0.15 ||
+      Math.abs(angleTo(s.swellFrom, seaBuilt.swellFrom)) > 10;
+    if (moved && (!seaBuilt || !wxDriving || wxClock - seaBuiltAt > 20)) {
+      const kts = s.windSpeed / KT;
+      const sea = { windSpeed: s.windSpeed, windFrom: s.windFrom, heightScale: heightScaleFor(kts), choppiness: chopFor(kts), swellHeight: s.swellHeight, swellPeriod: s.swellPeriod, swellFrom: s.swellFrom, foam: 1 };
+      ocean.setParams({ ...sea, tile: weather.tile });
+      ocean.params.windSpeed = wxLocal.windSpeed;
+      ocean.params.windFrom = wxLocal.windFrom;
+      seaBuilt = { ...s };
+      seaBuiltAt = wxClock;
+      // Keep the sliders telling the truth.
+      Object.assign(ui, { windKts: kts, windFrom: s.windFrom, heightScale: sea.heightScale, choppiness: sea.choppiness, swellHeight: s.swellHeight, swellPeriod: s.swellPeriod, swellFrom: s.swellFrom });
+      gui.controllersRecursive().forEach((c) => c.updateDisplay());
+    }
+    // A squall's gusts whiten the crests long before they raise the sea.
+    const gust = wxLocal.windSpeed / Math.max(seaBuilt.windSpeed, 1);
+    ocean.uniforms.uFoamAmount.value = THREE.MathUtils.clamp(gust * gust, 0.7, 2.5);
+  } else {
+    // Fixed weather: only the time of day moves on.
+    weather.startHour = (weather.startHour + wdt / 3600) % 24;
+    if (wxDriving) {
+      // Back in your hands (or a mission's): the sliders' sea again.
+      delete ocean.params.tile;
+      pushSea();
+      ocean.uniforms.uFoamAmount.value = ocean.params.foam;
+    }
+    wxLocal = { ...CLEAR_WX, windSpeed: ocean.params.windSpeed, windFrom: ocean.params.windFrom, clouds: ui.clouds };
+  }
+  wxDriving = driving;
+
+  // The sky: a step at a time, and all of it (with the boats' lighting)
+  // when the sun has moved a few degrees or the cloud has changed.
+  const hour = weather.hour;
+  ui.timeOfDay = hour;
+  const clouds = driving ? wxLocal.clouds : ui.clouds;
+  if (Math.abs(hourDiff(hour, sky.params.timeOfDay)) > 0.02 || Math.abs(clouds - sky.params.clouds) > 0.01) {
+    const full = Math.abs(hourDiff(hour, skyFull.hour)) > 0.25 || Math.abs(clouds - skyFull.clouds) > 0.08;
+    sky.setParams({ timeOfDay: hour, clouds }, !full);
+    if (full) skyFull = { hour, clouds };
+  }
+  nightSky.update(dt, hour, sky.sunDir, clouds, camera);
+  wxLight = daylightFor(sky.sunDir.y, clouds);
+  wxNight = Math.max(1 - THREE.MathUtils.smoothstep(wxLight, 0.04, 0.45), wxLocal.visibility < 1000 ? 0.5 : 0);
+  applySun();
+  // Eyes get used to the dark.
+  renderer.toneMappingExposure = ui.exposure * (1 + 0.7 * nightSky.dark);
+
+  // Fog over the land and boats, and on the water.
+  const D = settings.drawKm * 1000;
+  const V = wxLocal.visibility;
+  const far = Math.min(D, V * 1.15);
+  scene.fog.far = far;
+  scene.fog.near = 0.45 * far * Math.min(1, far / D) ** 2;
+  ocean.uniforms.uFogDensity.value = Math.max(4.5e-5, 2.33 / V);
+
+  // Lights: the other boats' crews switch theirs on; you are reminded.
+  for (const v of vessels) if (v !== active) v.systems.lights = wxNight > 0.3;
+  if (wxNight > 0.5 && !active.systems.lights && !lightsTold) {
+    lightsTold = true;
+    missionUI.toast('Sunset or thick weather: show your navigation lights (N) - Rule 20');
+  }
+  if (wxNight < 0.2) lightsTold = false;
+}
+
+/** Choices from the Weather page. */
+function applyWeather(p) {
+  Object.assign(weatherPrefs, p);
+  clockRate = Number(p.clock);
+  if (p.mode === 'changing') {
+    weather.reset(p.story, p.startHour, (Math.random() * 1e6) | 0);
+    seaBuilt = null;
+    skyFull.hour = -99;
+  }
+  redraw = true;
+}
+const weatherPage = new WeatherPage({
+  prefs: weatherPrefs,
+  onApply: applyWeather,
+  onClock: (r) => {
+    clockRate = r;
+    weatherPrefs.clock = String(r);
+  },
+  now: () => ({
+    line: nowLine(wxLocal, weather.hour, weatherPrefs.mode === 'fixed' ? 'Fixed weather' : STORIES[weather.storyId].label),
+    forecast: weatherPrefs.mode === 'fixed' ? 'Fixed weather: none.' : weather.forecast(),
+  }),
+});
+
+/** Rule 35: a ship's fog signal, heard (and placed by ear) if not seen. */
+function fogSignal(e, d) {
+  if (d < 3000 && d > wxLocal.visibility) {
+    const brg = Math.round(((Math.atan2(e.ship.pos.x - active.pos.x, -(e.ship.pos.z - active.pos.z)) * 180) / Math.PI + 360) % 360);
+    missionUI.toast(`<b>Fog signal</b> about ${String(brg).padStart(3, '0')}°: ${e.text}`);
+  }
+  const f = e.ship.T.L > 150 ? 70 : e.ship.T.L > 60 ? 110 : 330;
+  const vol = 0.2 * Math.max(0.1, 1 - d / 3700);
+  let t = 0;
+  for (const len of e.blasts) {
+    const at = t;
+    setTimeout(() => trafficHorn.start(f, vol), at * 1000);
+    setTimeout(() => trafficHorn.stop(), (at + len) * 1000);
+    t += len + 1;
+  }
+}
+queueMicrotask(() => Object.assign(window.sim, { weather, weatherView, nightSky, fleetLights, applyWeather }));
+
 let shadowFor = null;
 function placeSun() {
   const v = active;
@@ -299,7 +471,7 @@ function placeSun() {
     sun.shadow.normalBias = ((2 * ext) / 2048) * 1.5;
   }
   sun.target.position.copy(v.body.position);
-  sun.position.copy(v.body.position).addScaledVector(sky.sunDir, L * 2 + 100);
+  sun.position.copy(v.body.position).addScaledVector(lightDir, L * 2 + 100);
 }
 
 const CAMERA_MODES = ['chase', 'bridge', 'free'];
@@ -461,10 +633,24 @@ function helm(dt) {
 }
 
 function applySun() {
-  ocean.setSun(sky.sunDir, sky.sunColor);
-  sun.color.copy(sky.sunColor).multiplyScalar(1 / 9);
-  sun.intensity = 6;
-  hemi.intensity = 0.25 + 1.2 * THREE.MathUtils.clamp(sky.sunDir.y * 3, 0, 1);
+  // By day the sun, dimmed under cloud; at night the moon (its glitter path
+  // on the water, a little cold light).
+  const sy = sky.sunDir.y;
+  const clouds = sky.params.clouds;
+  const dim = 1 - 0.6 * clouds * clouds;
+  const moon = nightSky.moonLight;
+  if (sy > -0.03) {
+    lightDir.copy(sky.sunDir);
+    ocean.setSun(sky.sunDir, _sunCol.copy(sky.sunColor).multiplyScalar(dim));
+    sun.color.copy(sky.sunColor).multiplyScalar(1 / 9);
+    sun.intensity = 6 * dim;
+  } else {
+    lightDir.copy(nightSky.moonDir);
+    ocean.setSun(nightSky.moonDir, _sunCol.setRGB(0.6, 0.65, 0.78).multiplyScalar(0.14 * moon));
+    sun.color.setRGB(0.55, 0.62, 0.8);
+    sun.intensity = 0.5 * moon;
+  }
+  hemi.intensity = 0.06 + 0.19 * THREE.MathUtils.smoothstep(sy, -0.1, 0.1) + 1.2 * THREE.MathUtils.clamp(sy * 3, 0, 1) * (1 - 0.3 * clouds) + 0.1 * moon;
 }
 applySun();
 
@@ -522,7 +708,7 @@ fSwell.add(ui, 'swellHeight', 0, 6, 0.1).name('Height (m)').onChange(pushSea);
 fSwell.add(ui, 'swellPeriod', 4, 20, 0.5).name('Period (s)').onChange(pushSea);
 fSwell.add(ui, 'swellFrom', 0, 359, 1).name('From (°)').onChange(pushSea);
 const fSky = gui.addFolder('Sky').close();
-fSky.add(ui, 'timeOfDay', 5.9, 18.1, 0.05).name('Time of day').onChange(pushSky);
+fSky.add(ui, 'timeOfDay', 0, 23.99, 0.05).name('Time of day').onChange(pushSky);
 fSky.add(ui, 'clouds', 0, 1, 0.01).name('Clouds').onChange(pushSky);
 fSky.add(ui, 'haze', 1, 10, 0.1).name('Haze').onChange(pushSky);
 fSky.add(ui, 'exposure', 0.1, 1.2, 0.01).name('Exposure').onChange((v) => (renderer.toneMappingExposure = v));
@@ -548,6 +734,20 @@ gui
     pushSea();
     pushSky();
   });
+
+// The clock follows the time slider; moving a sea or sky slider takes the
+// weather into your own hands (back to changing on the Weather page).
+gui.onChange((e) => {
+  if (e.property === 'timeOfDay') weather.setHour(e.value);
+});
+gui.onFinishChange((e) => {
+  const mine = ['windKts', 'windFrom', 'heightScale', 'choppiness', 'foam', 'swellHeight', 'swellPeriod', 'swellFrom', 'clouds', 'haze', 'preset'];
+  if (mine.includes(e.property) && weatherPrefs.mode === 'changing') {
+    applyWeather({ mode: 'fixed' });
+    weatherPage.p.mode = 'fixed';
+    missionUI.toast('Weather fixed at your settings - Esc, Weather to let it change again');
+  }
+});
 
 // --- Graphics settings, pause menu, minimap ------------------------------------
 
@@ -593,7 +793,7 @@ function applySettings(s) {
 const minimap = new Minimap();
 const bridge = new Bridge();
 const helpPanel = document.getElementById('help');
-const mapWorld = () => ({ land, buildings, buoys: CHANNEL_BUOYS, vessels, traffic: traffic.ships, active, waypoint, marks: mission?.marks });
+const mapWorld = () => ({ land, buildings, buoys: CHANNEL_BUOYS, vessels, traffic: traffic.ships, active, waypoint, marks: mission?.marks, rain: weatherDriving() ? weather.cells : null, visibility: wxLocal.visibility });
 const menu = new Menu({
   getWorld: mapWorld,
   gamepad,
@@ -603,6 +803,7 @@ const menu = new Menu({
     saveSettings(s);
   },
   onWaypoint: (wp) => (waypoint = wp),
+  renderWeather: (el) => weatherPage.render(el),
   renderMissions: (el) =>
     missionUI.renderList(el, MISSIONS, missionRunning() ? mission : null, startMission, () => {
       endMission();
@@ -898,7 +1099,8 @@ function updateHud(dt, waterH) {
     fpsFrames = 0;
     fpsTime = 0;
   }
-  const bf = BEAUFORT.findIndex((t) => ui.windKts < t);
+  const windKts = ocean.params.windSpeed / KT;
+  const bf = BEAUFORT.findIndex((t) => windKts < t);
   const bfn = bf === -1 ? 12 : bf;
   const x = rig.mode === 'free' ? origin.x + camera.position.x : active.pos.x;
   const z = rig.mode === 'free' ? origin.z + camera.position.z : active.pos.z;
@@ -910,7 +1112,8 @@ function updateHud(dt, waterH) {
     '<br>' +
     (wp ? `<b>Waypoint</b> ${wp.nm.toFixed(wp.nm < 10 ? 2 : 1)} nm · ${String(wp.brg).padStart(3, '0')}°${wp.eta ? ` · ETA ${wp.eta}` : ''}<br>` : '');
   hud.innerHTML = `${vesselHud()}
-    <b>Sea</b> ${BEAUFORT_NAME[bfn]} (Bft ${bfn}) · wind ${ui.windKts.toFixed(0)} kt from ${compass(ui.windFrom)}<br>
+    <b>Sea</b> ${BEAUFORT_NAME[bfn]} (Bft ${bfn}) · wind ${windKts.toFixed(0)} kt from ${compass(ocean.params.windFrom)}<br>
+    ${nowLine(wxLocal, weather.hour, '', false)}<br>
     Sig. wave height ${ocean.set.sigHeight.toFixed(1)} m · peak wavelength ${ocean.set.peakLength.toFixed(0)} m<br>
     ${camLine}${fps.toFixed(0)} fps · ${Math.round((resolution.scale / resolution.max) * 100)}% res`;
 }
@@ -993,6 +1196,7 @@ function frame() {
   const focus = rig.mode === 'free' ? { x: origin.x + camera.position.x, z: origin.z + camera.position.z } : active.pos;
   traffic.update(dt, focus, trafficTargets());
   trafficEvents();
+  weatherTick(dt, focus);
   ocean.setSampleTime(ocean.time);
   for (const v of vessels) {
     v.renderPose(tickAcc / TICK);
@@ -1055,16 +1259,20 @@ function frame() {
 
   placeSun();
   sky.update(dt, camera);
-  scene.fog.color.copy(sky.horizonColor);
+  // In fog the haze over the land takes the fog's colour.
+  scene.fog.color.copy(sky.horizonColor).lerp(weatherView.uniforms.uColor.value, THREE.MathUtils.clamp(1 - wxLocal.visibility / (settings.drawKm * 1000), 0, 1));
   const D = settings.drawKm * 1000;
   land.update(origin, camera, D);
   buildings.update(origin, camera, D, settings.buildings);
   shelter.update(wx, wz);
-  buoys.update(dt, origin);
-  missionBuoys?.update(dt, origin);
+  const lit = { night: wxNight, vis: wxLocal.visibility, camera };
+  buoys.update(dt, origin, lit);
+  missionBuoys?.update(dt, origin, lit);
   for (const p of missionPiers) p.view.update(origin);
   ropes.update(origin);
-  if (trafficView.visible) trafficView.update(dt, traffic.ships, { origin, camera, drawDist: D, daylight });
+  if (trafficView.visible) trafficView.update(dt, traffic.ships, { origin, camera, drawDist: D, daylight, night: wxNight, vis: wxLocal.visibility });
+  weatherView.update({ origin, camera, local: wxLocal, cells: weatherDriving() ? weather.cells : [], light: wxLight, dt });
+  fleetLights.update({ camera, skip: rig.mode === 'bridge' ? active : null, night: wxNight, vis: wxLocal.visibility });
 
   underwater.render(renderer, scene, camera, ocean);
   renderer.render(scene, camera);

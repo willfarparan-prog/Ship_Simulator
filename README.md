@@ -120,6 +120,21 @@ Each ship keeps the Rules of the Road (COLREGs) against the others and against y
 
 It is cheap on purpose: each ship is a point with a heading, speed and rate of turn, not a hull in the sea; each decides once a second, in turn; all the ships of a type are drawn in one instanced mesh, only the nearest four make a wake, and only those within 2 km ride the waves. About 0.02 ms a frame on a laptop with 12 ships. `npm run traffic` checks every lane against the coast and the depths, plays six duels (head-on, crossing, overtaking, a give-way ship that does nothing, a sailing yacht, a stopped ship), then a busy hour off Government Cut with you lying in the channel and half an hour off Nassau: no ship on land, none touching another, none closer than 20 m to you, and under half a millisecond a frame.
 
+## Weather and night
+
+Esc → **Weather** picks the day: **Fixed** (the Sea state and Sky sliders, as before) or **Changing**, with one of four stories, a start time (dawn, morning, afternoon, dusk or night) and a clock (stopped, real time, 10× or 60×). Day turns to night with the clock.
+
+- **Trade wind**: the usual Miami day, 15 knots east-south-east, fresher in the afternoon, a shower now and then.
+- **Cold front**: the wind backs south and builds ahead of it, a squall line comes through about five hours in, then the wind veers north-west and blows 25 to 30 knots behind it, gusting more, and the sky clears.
+- **Squalls**: squalls build all round, each a dark curtain of rain under its cloud with a gust front ahead of it, drifting down the wind. You can watch them come, and on the radar as rain clutter.
+- **Sea fog**: a light southerly and fog that closes in over a few hours, down to a few hundred metres in the banks, then lifts.
+
+The wind wanders as real wind does (a slow random drift in strength and direction, plus the trade wind's afternoon peak), and the gusts under a squall reach the boats and the whitecaps at once. The sea follows the wind over a quarter of an hour, so it builds and swings round behind a veer rather than jumping. Fog and rain close the visibility in (the HUD gives it), dim the land, the boats and the lights with distance, and grey the water's reflections. Under two miles the traffic slows to a safe speed, sounds a prolonged blast every two minutes, and keeps clear of ships it cannot see by Rule 19 (no turn to port for a ship forward of the beam); the radar's target line says so. The VHF weather channel reads the story's forecast.
+
+At night the stars come out, a gibbous moon lights the sea with a glitter path under it, the buoys flash their characters (red and green Fl 4s, the sea buoy's Mo(A) white), and every boat and ship shows her navigation lights in their arcs (Rule 21). Buoy lights come on in thick fog too.
+
+The weather itself is `src/sim/weather.js` (no drawing, for the Unreal port); `src/world/weather-view.js`, `night-sky.js` and `nav-glow.js` draw it. It costs about a microsecond a frame, and the sea only rebuilds its waves when the wind has moved enough to matter. `npm run weather` sails each story for twelve hours (the front must veer past 120 degrees and blow over 25 knots, the squalls must shut the visibility to under 2 km and pass, the fog must stay under 1 km for over an hour and then lift), checks that the sea's wind never jumps and that a seed always gives the same weather, and runs two ships head-on in 400 m of fog: both slow, sound their signals, turn to starboard and pass clear.
+
 ## Controls
 
 | Action | Input |
@@ -185,7 +200,7 @@ In bridge view a console along the bottom of the screen also carries what the sk
 ## Next steps
 
 1. Waves that slow, steepen and break over the shallows, and a tide.
-2. More missions: tug assist (pushing and pulling a ship onto a berth), pilotage in through Government Cut, night and fog runs, and AI traffic to give way to.
+2. More missions: tug assist (pushing and pulling a ship onto a berth), pilotage in through Government Cut, and night and fog runs using the changing weather.
 3. Wakes for the boats you aren't driving (only the boat you drive makes simulated waves; the others leave just the foam trail).
 
 ## Data

@@ -62,6 +62,7 @@ export const DENSITY = { off: 0, light: 6, normal: 12, busy: 20 };
 const BUBBLE = 16000; // ships live within this of you
 const DESPAWN = 22000;
 const SPAWN_MIN = 6500; // launched out of sight (and out of the haze)
+const RESTRICTED = 3704; // restricted visibility: under two miles (Rules 6, 19, 35)
 const SEED_MIN = 1500; // except when the sea is first filled
 
 function pick(weights, rnd) {
@@ -467,6 +468,15 @@ export class Traffic {
     const area = this._inChannelLeg(s) || this.inChannel(s.pos.x, s.pos.z, 1500);
     s._narrow = area && !this.env.isClear(s.pos.x, s.pos.z, 2000) ? 'tight' : area && s.T.L >= 80 ? 'channel' : null;
     const nav = this._navigate(s);
+    // Restricted visibility (fog, heavy rain): under two miles.
+    const vis = this.env.visibility ? this.env.visibility(s.pos.x, s.pos.z) : Infinity;
+    s._vis = vis;
+    if (vis < RESTRICTED) {
+      // Rule 6, 19(b): a safe speed for the visibility, but enough to steer.
+      const safe = Math.max(s.cruise * Math.max(vis / RESTRICTED, 0.4), (s.T.L >= 80 ? 6 : 4) * KT);
+      nav.speed = Math.min(nav.speed, safe);
+      this._fogSignal(s);
+    }
     if (s.done) {
       s.cmdSpeed = 0;
       s.avoid = null;
@@ -509,9 +519,12 @@ export class Traffic {
       let sit = s.roles.get(t.id);
       if (!sit) {
         sit = { kind: e.kind, role: e.role };
+        // Rule 19: not in sight of one another in restricted visibility,
+        // there is no stand-on ship: each takes her own action.
+        if (vis < RESTRICTED && e.range > vis) sit = { kind: 'restricted', role: 'both' };
         // Rule 9: in a narrow channel and its approaches a small boat must
         // not impede a ship that can only navigate inside it.
-        if (s.T.L < 40 && t.L > 80 && t.status === STATUS.power && this.inChannel(t.x, t.z, 1500)) sit = { kind: 'channel', role: 'give-way' };
+        else if (s.T.L < 40 && t.L > 80 && t.status === STATUS.power && this.inChannel(t.x, t.z, 1500)) sit = { kind: 'channel', role: 'give-way' };
         else if (s.T.L > 80 && t.L < 40 && s.status === STATUS.power && s._narrow && e.kind !== 'status') sit = { kind: 'channel', role: 'stand-on' };
         s.roles.set(t.id, sit);
       }
@@ -593,6 +606,14 @@ export class Traffic {
       return;
     }
     const either = item.sit.kind === 'overtaking' || item.sit.kind === 'status' || item.sit.kind === 'channel';
+    // Which way she may turn. Rule 19(d): with the other not in sight,
+    // no turn to port for a ship forward of the beam (unless overtaking
+    // her), and no turn toward a ship abeam or abaft the beam.
+    let sides = either ? [1, -1] : [1];
+    if (item.sit.kind === 'restricted') {
+      const rel = item.e.rel;
+      sides = item.e.kind === 'overtaking' ? [1, -1] : rel > 80 && rel < 180 ? [-1] : [1];
+    }
     const min = big ? 30 : 25;
     const alts = [];
     if (s._narrow === 'tight') alts.push(0); // slow down on her own side of it
@@ -601,10 +622,7 @@ export class Traffic {
       // substantial alterations only where there is sea room).
       const list = s._narrow ? [5, 10, 20, 30, 40] : [];
       if (!s._narrow) for (let a = min; a <= 90; a += 10) list.push(a);
-      for (const a of list) {
-        alts.push(a);
-        if (either) alts.push(-a);
-      }
+      for (const a of list) for (const sg of sides) alts.push(sg * a);
     }
     // Altered from the lane's course (not from the steer back onto it).
     const base = nav.legHdg;
@@ -621,7 +639,7 @@ export class Traffic {
     // Nothing clears everyone (or no room to turn, in a channel): hold
     // her lane, or turn hard to starboard if there is room, and take the
     // way off her (Rule 8(e)).
-    const hard = (base + 60) % 360;
+    const hard = (base + 60 * sides[0] + 360) % 360;
     const room = !s._narrow && this._clearAhead(s, hard);
     // With no room to turn, slow to her speed along our way (follow her,
     // or stop and wait if she is stopped or coming at us).
@@ -630,7 +648,7 @@ export class Traffic {
     const along = item.t.vx * sx + item.t.vz * sz;
     const still = Math.hypot(item.t.vx, item.t.vz) < 0.5;
     const follow = still ? 0 : along > 0 ? Math.max(0, Math.min(nav.speed, along - 0.3)) : Math.min(nav.speed, 1.5);
-    this._alter(s, room ? hard : nav.hdg, room ? 0.6 : follow, item, room ? 60 : 0);
+    this._alter(s, room ? hard : nav.hdg, room ? 0.6 : follow, item, room ? 60 * sides[0] : 0);
   }
 
   _alter(s, hdg, speed, item, alt) {
@@ -638,7 +656,7 @@ export class Traffic {
     s.avoid = { hdg, speed, until: this.time + (s.T.L >= 80 ? 120 : 30), why: item.sit.kind, from: item.t.name, id: item.t.id, t0: this.time };
     if (!turned) return;
     // Rule 34(a): in sight of one another, a ship altering course says so.
-    if (item.e.range < 4000) {
+    if (item.e.range < Math.min(4000, s._vis ?? Infinity)) {
       if (alt > 0) this.signal(s, [1], 'one short blast: I am altering my course to starboard', item.t);
       else if (alt < 0) this.signal(s, [1, 1], 'two short blasts: I am altering my course to port', item.t);
       if (speed < s.speed * 0.5 && s.T.L >= 80) this.signal(s, [1, 1, 1], 'three short blasts: I am operating astern propulsion', item.t);
@@ -661,7 +679,7 @@ export class Traffic {
     own.vz = s.vel.z;
     const e = encounter(own, item.t, this._e);
     if (e.tcpa <= 0) return;
-    if (e.cpa < item.dSafe * 0.6 && e.tcpa < emergency * 1.5) {
+    if (e.cpa < item.dSafe * 0.6 && e.tcpa < emergency * 1.5 && e.range < (s._vis ?? Infinity)) {
       this.signal(s, [1, 1, 1, 1, 1], 'five short blasts: I doubt you are taking enough action to avoid collision', item.t, 120);
     }
     if (e.cpa < item.dSafe * 0.4 && e.tcpa < emergency) {
@@ -729,6 +747,29 @@ export class Traffic {
       if (this.env.depth && this.env.depth(x, z) < s.T.draft + 2) return false;
     }
     return true;
+  }
+
+  /**
+   * Rule 35: sound signals in restricted visibility, at intervals of not
+   * more than two minutes. A prolonged blast is 4 to 6 seconds.
+   */
+  _fogSignal(s) {
+    s.fogT = (s.fogT ?? this.rnd() * 110) - 1; // decide() runs once a second
+    if (s.fogT > 0) return;
+    s.fogT = 105 + this.rnd() * 10;
+    let blasts;
+    let text;
+    if (s.status !== STATUS.power) {
+      blasts = [5, 1, 1];
+      text = 'one prolonged and two short blasts (sailing, fishing, or not under command)';
+    } else if (s.speed > 0.3) {
+      blasts = [5];
+      text = 'one prolonged blast (a power-driven ship making way)';
+    } else {
+      blasts = [5, 5];
+      text = 'two prolonged blasts (under way but stopped)';
+    }
+    this.events.push({ kind: 'fog', ship: s, blasts, text, target: null });
   }
 
   signal(s, blasts, text, target, every = 60) {

@@ -1,7 +1,7 @@
 import { drawChart } from './mapdraw.js';
 import { TELEGRAPH, VHF_CHANNELS } from '../sim/systems.js';
 import { unproject, formatLatLon, NM } from '../world/geo.js';
-import { encounter, describe, STATUS } from '../sim/colregs.js';
+import { encounter, describe, describeRestricted, STATUS } from '../sim/colregs.js';
 import './bridge.css';
 
 // ---------------------------------------------------------------------------
@@ -805,6 +805,21 @@ export class Bridge {
         c.fillRect(w / 2 + Math.cos(a) * rr, h / 2 + Math.sin(a) * rr, 1.3, 1.3);
       }
     }
+    // Rain: a squall paints a patch of speckle, which the eye may not see
+    // at all in the murk (and which can hide a small boat inside it).
+    for (const cell of world.rain ?? []) {
+      const k = (cell.rain * cell.I) / 50;
+      if (k < 0.05 || Math.hypot(cell.x - x, cell.z - z) > rangeM + cell.r * 2) continue;
+      const [cx, cy] = toS(cell.x, cell.z);
+      const rr = cell.r * 1.1 * scale;
+      c.fillStyle = `rgba(255,214,90,${(0.2 + 0.35 * Math.min(k, 1)).toFixed(2)})`;
+      const n = Math.min(450, Math.round(rr * rr * 0.07 * Math.min(k, 1.5)) + 8);
+      for (let i = 0; i < n; i++) {
+        const q = rr * 0.6 * Math.sqrt(-Math.log(Math.random() + 1e-6));
+        const a = Math.random() * Math.PI * 2;
+        c.fillRect(cx + Math.cos(a) * q, cy + Math.sin(a) * q, 1.6, 1.6);
+      }
+    }
     // Buoys and boats.
     for (const b of world.buoys ?? []) {
       if (Math.abs(b.x - x) > rangeM || Math.abs(b.z - z) > rangeM) continue;
@@ -1119,7 +1134,10 @@ export class Bridge {
     const e = bestE;
     const cpa = e.cpa / NM;
     const danger = cpa < 0.25 && e.tcpa > 0 && e.tcpa < 1200;
-    const rules = risky ? `<br><span class="${e.role === 'give-way' || e.role === 'both' ? 'bad' : 'dim'}">${describe(e)}</span>` : '';
+    // Rule 19: in restricted visibility, with her not in sight, nobody stands on.
+    const vis = ctx.world.visibility ?? Infinity;
+    const unseen = vis < 3704 && e.range > vis;
+    const rules = risky ? `<br><span class="${unseen || e.role === 'give-way' || e.role === 'both' ? 'bad' : 'dim'}">${unseen ? describeRestricted(e) : describe(e)}</span>` : '';
     return `<b>${best.def.name}</b> ${pad3(e.bearing)}° ${(e.range / NM).toFixed(2)} nm · <span class="${danger ? 'bad' : ''}">CPA ${cpa.toFixed(2)} nm${e.tcpa > 0 ? ` in ${(e.tcpa / 60).toFixed(0)} min` : ' (opening)'}</span>${rules}`;
   }
 }

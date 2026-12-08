@@ -9,6 +9,8 @@ import { PAD_ACTIONS } from './gamepad.js';
 //   Map       the whole chart; drag to pan, scroll or +/- to zoom, click to
 //             set a waypoint (click it again to clear). Drag any boat to
 //             move it there, and the handle on your boat's bow to turn it.
+//   Weather   fixed or changing, the day's story, the clock and the forecast
+//             (ui/weather-page.js draws the page through o.renderWeather)
 //   Graphics  draw distance, resolution, shadows and water effects
 //   Missions  the tutorial, docking and towing jobs, with a briefing and
 //             a score (ui/missions.js draws the page through o.renderMissions)
@@ -83,6 +85,7 @@ export class Menu {
           <button data-tab="map">Map</button>
           <button data-tab="missions">Missions</button>
           <button data-tab="career">Career</button>
+          <button data-tab="weather">Weather</button>
           <button data-tab="graphics">Graphics</button>
           <button data-tab="controls">Controls</button>
         </nav>
@@ -102,6 +105,7 @@ export class Menu {
       </section>
       <section class="menu-page" data-page="missions"><div class="missions"></div></section>
       <section class="menu-page" data-page="career"><div class="career-page"></div></section>
+      <section class="menu-page" data-page="weather"><div class="weather-page"></div></section>
       <section class="menu-page" data-page="graphics">
         <div class="settings"></div>
         <p class="settings-note">Draw distance and resolution make the biggest difference on a laptop.
@@ -143,6 +147,7 @@ export class Menu {
     this.el.querySelectorAll('[data-tab]').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
     this.el.querySelectorAll('[data-page]').forEach((p) => (p.hidden = p.dataset.page !== tab));
     if (tab === 'missions') this.o.renderMissions?.(this.el.querySelector('.missions'));
+    if (tab === 'weather') this.o.renderWeather?.(this.el.querySelector('.weather-page'));
     if (tab === 'controls') this.renderPads();
     if (tab === 'career') this.o.renderCareer?.(this.el.querySelector('.career-page'));
     if (tab === 'map') {

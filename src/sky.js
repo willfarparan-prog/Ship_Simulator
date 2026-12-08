@@ -77,7 +77,11 @@ export class SkySystem {
     return this.cubeRT.texture;
   }
 
-  setParams(changes) {
+  /**
+   * soft: the sun or clouds moved a little (the clock, the weather): the
+   * reflections catch up a face a frame instead of all at once.
+   */
+  setParams(changes, soft = false) {
     Object.assign(this.params, changes);
     const h = this.params.timeOfDay;
 
@@ -108,7 +112,7 @@ export class SkySystem {
       u.cloudCoverage.value = this.params.clouds;
       u.cloudDensity.value = 0.5;
     }
-    this.dirty = true;
+    if (!soft) this.dirty = true;
   }
 
   update(dt, camera) {

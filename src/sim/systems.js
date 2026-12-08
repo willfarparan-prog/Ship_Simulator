@@ -424,6 +424,9 @@ export class Systems {
 
   /** Short words for the weather channel, from what the sim is doing. */
   weatherReport(ocean, sky) {
+    // Changing weather (sim/weather.js) has a real forecast.
+    const fc = ocean.forecast?.();
+    if (fc) return fc;
     const p = ocean.params;
     const kts = p.windSpeed / KT;
     const from = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'][Math.round(p.windFrom / 45) % 8];

@@ -271,14 +271,15 @@ export class TrafficView {
 
   /**
    * @param ships   traffic.ships
-   * @param o { origin, camera, drawDist, daylight }
+   * @param o { origin, camera, drawDist, daylight, night (0..1), vis (m) }
    */
   update(dt, ships, o) {
     const { origin, camera, drawDist, daylight } = o;
     const cx = origin.x + camera.position.x;
     const cz = origin.z + camera.position.z;
     for (const k of Object.values(this.kinds)) k.mesh.count = 0;
-    const night = Math.min(1, Math.max(0, 1.25 - daylight * 1.6));
+    const night = o.night ?? Math.min(1, Math.max(0, 1.25 - daylight * 1.6));
+    const vis = o.vis ?? Infinity; // fog and rain dim the lights with distance
     let nl = 0;
     const P = this.lightPos;
     const C = this.lightCol;
@@ -299,7 +300,7 @@ export class TrafficView {
 
       // Navigation lights, each in its own arc as seen from the camera.
       if (night <= 0.02 || d > 12000) continue;
-      const fade = night * Math.min(1, 1.6 - d / 8000);
+      const fade = night * Math.min(1, 1.6 - d / 8000) * Math.exp((-2.3 * d) / Math.max(vis, 1));
       if (fade <= 0) continue;
       const rel = ((Math.atan2(-dx, dz) / D2R - s.heading) % 360 + 720) % 360; // camera's bearing from her bow
       const sin = Math.sin(s.heading * D2R);

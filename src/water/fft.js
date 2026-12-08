@@ -290,7 +290,9 @@ export class FFTWaves {
     const ws = TAU / Math.max(p.swellPeriod, 2);
     const ls = (TAU * G) / (ws * ws);
     const swellAng = travelAngle(p.swellFrom);
-    const L0 = THREE.MathUtils.clamp(Math.max(8 * lp, 6 * ls), 1000, 5000);
+    // p.tile fixes the tile size (the weather does, so a wind that builds
+    // or veers changes the waves' heights, not the waves themselves).
+    const L0 = p.tile ?? THREE.MathUtils.clamp(Math.max(8 * lp, 6 * ls), 1000, 5000);
     const L = [L0, L0 / 6.13, L0 / 6.13 / 6.29];
     this.L = L;
     // Band edges in |k|: the big tile holds waves down to 1/32 of its size,

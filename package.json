@@ -13,7 +13,8 @@
     "stability": "node scripts/stability.mjs",
     "missions": "node scripts/missions.mjs",
     "traffic": "node scripts/traffic.mjs",
-    "shallow": "node scripts/shallow.mjs"
+    "shallow": "node scripts/shallow.mjs",
+    "weather": "node scripts/weather.mjs"
   },
   "dependencies": {
     "three": "^0.187.0"

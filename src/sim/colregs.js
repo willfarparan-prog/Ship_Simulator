@@ -140,3 +140,15 @@ export function describe(e) {
       return '';
   }
 }
+
+/**
+ * Rule 19, for a target not in sight in restricted visibility: there is
+ * no stand-on ship; each avoids close quarters by her own action.
+ */
+export function describeRestricted(e) {
+  const forward = e.rel < 80 || e.rel > 280;
+  if (e.kind === 'overtaking') return 'not in sight - you are overtaking: keep well clear (Rule 19)';
+  return forward
+    ? 'not in sight - no stand-on ship: act early, not to port for her (Rule 19)'
+    : 'not in sight - no stand-on ship: act early, not toward her (Rule 19)';
+}

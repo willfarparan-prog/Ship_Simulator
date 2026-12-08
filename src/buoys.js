@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { GlowPoints, LAMP, lightFade } from './world/nav-glow.js';
 
 // Navigation buoys (IALA region B, as in the US: red right returning).
 //   red   - nun buoy with a cone top, kept to starboard coming in from sea
@@ -6,6 +7,21 @@ import * as THREE from 'three';
 //   safe  - red and white sphere marking the fairway
 //   yellow - special mark (an anchorage, a mission area), X on top
 // They float on the CPU wave model, the same one the boats use.
+//
+// Their lights have the characters of real US buoys, and a photocell that
+// lights them at dusk and in thick weather:
+//   red, green   Fl R 4s, Fl G 4s: a 0.4 s flash every 4 seconds
+//   safe water   Mo (A) W: Morse A (short-long) every 8 seconds
+//   yellow       Fl Y 4s
+// Each buoy flashes on its own beat, so a line of them doesn't blink in step.
+
+/** Light characters: { colour, name, period (s), on: [[from, to] s...] }. */
+export const CHARACTERS = {
+  red: { colour: 'red', name: 'Fl R 4s', period: 4, on: [[0, 0.4]] },
+  green: { colour: 'green', name: 'Fl G 4s', period: 4, on: [[0, 0.4]] },
+  safe: { colour: 'white', name: 'Mo (A) W', period: 8, on: [[0, 0.45], [1.05, 2.55]] },
+  yellow: { colour: 'yellow', name: 'Fl Y 4s', period: 4, on: [[0, 0.4]] },
+};
 
 const MATS = {};
 function mat(hex, opts = {}) {
@@ -90,15 +106,27 @@ export class Buoys {
     this.items = spots.map((s, i) => {
       const mesh = makeBuoy(s.type);
       this.group.add(mesh);
-      return { mesh, x: s.x, z: s.z, quat: new THREE.Quaternion(), flash: 2.5 + (i % 3) * 0.5, phase: i * 0.7 };
+      const ch = CHARACTERS[s.type] ?? CHARACTERS.yellow;
+      return { mesh, x: s.x, z: s.z, quat: new THREE.Quaternion(), ch, phase: (i * 1.37) % ch.period, lit: false };
     });
+    // Seen from afar at night: a glow at each lamp.
+    this.glow = new GlowPoints(this.group, spots.length);
+    this._lamp = new THREE.Vector3();
     this._n = new THREE.Vector3();
     this._q = new THREE.Quaternion();
     this._up = new THREE.Vector3(0, 1, 0);
   }
 
-  update(dt, origin) {
+  /**
+   * env: { night (0 day .. 1), vis (visibility, m), camera }. The photocell
+   * lights them when it is dark or thick.
+   */
+  update(dt, origin, env = {}) {
     this.time += dt;
+    const night = env.night ?? 0;
+    const vis = env.vis ?? Infinity;
+    const on = Math.max(night, vis < 1500 ? 0.6 : 0);
+    this.glow.begin();
     const blend = 1 - Math.exp(-dt * 4);
     for (const b of this.items) {
       const h = this.ocean.sampleHeight(b.x, b.z);
@@ -107,7 +135,18 @@ export class Buoys {
       b.quat.slerp(this._q, blend);
       b.mesh.quaternion.copy(b.quat);
       b.mesh.position.set(b.x - origin.x, h - 0.3, b.z - origin.z);
-      b.mesh.userData.lamp.material.emissiveIntensity = (this.time + b.phase) % b.flash < 0.4 ? 5 : 0;
+      const t = (this.time + b.phase) % b.ch.period;
+      b.lit = on > 0.05 && b.ch.on.some(([f, to]) => t >= f && t < to);
+      b.mesh.userData.lamp.material.emissiveIntensity = b.lit ? 5 : 0;
+      if (b.lit && env.camera) {
+        const lamp = b.mesh.userData.lamp;
+        b.mesh.updateMatrixWorld();
+        const p = lamp.getWorldPosition(this._lamp);
+        const d = Math.hypot(p.x - env.camera.position.x, p.z - env.camera.position.z);
+        // Lighted buoys carry 3 to 4 miles on a clear night.
+        this.glow.add(p.x, p.y, p.z, LAMP[b.ch.colour], on * lightFade(d, 6500, vis));
+      }
     }
+    this.glow.end();
   }
 }
