@@ -55,6 +55,8 @@ export class DockingMission extends Mission {
     // The berth: her centre when she lies against the fenders, mid-pier.
     this.berth = this.pier.onFace(0, v.def.hull.B / 2 + 0.9);
     this.pier.berth = { ...this.berth, length: v.def.hull.L };
+    // The marina keeps a dredged basin off the T-head (world/channels.js).
+    this.pier.basin = { kind: 'basin', x: this.berth.x, z: this.berth.z, r: 150, depth: 5 };
     world.addPier(this.pier);
     // Out in the bay, 450 m off and south of the pier, heading in.
     const p = this.pier.onFace(320, 430);

@@ -11,7 +11,8 @@
     "reference:update": "node scripts/reference.mjs --update",
     "storm": "node scripts/storm.mjs",
     "stability": "node scripts/stability.mjs",
-    "missions": "node scripts/missions.mjs"
+    "missions": "node scripts/missions.mjs",
+    "shallow": "node scripts/shallow.mjs"
   },
   "dependencies": {
     "three": "^0.187.0"

@@ -4,10 +4,12 @@ import { Vector3 } from '../sim/math.js';
 import { project } from '../world/geo.js';
 
 // ---------------------------------------------------------------------------
-// Tow: a 220 m container ship has lost her engine a mile off Miami Beach and
-// is drifting toward the beach in a fresh easterly. Get the tug's towline
-// onto her bow and drag her out to the anchorage, then bring her up so she
-// can let go her anchor.
+// Tow: a 220 m container ship has lost her engine two miles off Bal Harbour
+// (north Miami Beach) and is drifting in a fresh easterly toward the shoals
+// inside the 12 m line, where she will go aground (11 m draft; the depths
+// are the charted ones, world/channels.js). Get the tug's towline onto her
+// bow and drag her out to the anchorage beyond the reef edge, then bring
+// her up so she can let go her anchor.
 //
 // The tow is the sim's physics all the way: one tug of 70 t bollard pull
 // against 66,000 t of ship and the wind on her stacks, a nylon towline that
@@ -21,25 +23,25 @@ import { project } from '../world/geo.js';
 // ship, how far the tug heeled, and where the ship ends up anchored.
 // ---------------------------------------------------------------------------
 
-const SHIP = project(25.8, -80.111); // drifting, ~1.4 km off the beach
-const ANCHORAGE = { ...project(25.8, -80.0995), r: 350 };
+const SHIP = project(25.9, -80.087); // drifting in about 22 m, 850 m outside the 12 m line
+const ANCHORAGE = { ...project(25.9, -80.0755), r: 350 }; // 30-90 m, over the reef edge
 const TOWLINE = { breakingLoad: 2.0e6, stretch: 0.2, damping: 0.15 }; // ~200 t nylon hawser
 const PAY_OUT = 110; // m of towline out once it is fast
-const AGROUND = 350; // m from the shoreline: she is on the bar
+const AGROUND = 350; // m from the shoreline: she is on the beach (the shoals stop her well before)
 const ANCHOR_KT = 2; // slow enough to let go the anchor and let it bring her up
 
 export class TowMission extends Mission {
   constructor() {
     super({
       id: 'tow-container',
-      title: 'Dead ship off Miami Beach',
+      title: 'Dead ship off Bal Harbour',
       boat: 'tug',
-      where: 'Atlantic, a mile off Miami Beach',
+      where: 'Atlantic, two miles off Bal Harbour',
       blurb: '32 m ASD tug · get a towline on a drifting container ship and tow her to the anchorage',
       timeLimit: 40 * 60,
       par: 18 * 60,
       briefing: [
-        'The container ship <b>Atlantic Meridian</b> (220 m, 66,000 t) has lost her main engine a mile off Miami Beach. With <b>22 kt from the east</b> on her side she is drifting toward the beach. You are the nearest tug.',
+        'The container ship <b>Atlantic Meridian</b> (220 m, 66,000 t) has lost her main engine two miles off Bal Harbour. With <b>22 kt from the east</b> on her side she is drifting toward the shoals: she draws 11 m, and inside the 12 m line she will go aground. You are the nearest tug.',
         'Close her, come up under her <b>bow</b> with the tug\'s stern toward her, and match her drift. When your towing hook is within 40 m of her bow press <b>L</b>: the deckhands pass the towline and pay out 110 m of it.',
         'Tow her out to the <b>anchorage</b> (the yellow ring on the chart). Inside it, at under 2 kt, she lets go her anchor; ease off while it brings her up, then press <b>L</b> to slip the tow. A dead ship has very little drag at low speed and carries her way a long time, so slow the tow well before you get there.',
         'Mind the towline: take the strain gently, don\'t let it snatch, and never let it get round abeam while you are going ahead (girting) - it heels the tug hard over and can part the line. You have one spare towline.',
@@ -59,7 +61,7 @@ export class TowMission extends Mission {
     ship.throttleCmd = 0;
     ship.systems.order = 4; // telegraph at stop
     ship.disabled = true;
-    // The tug comes up from Government Cut, 800 m to the south-southeast.
+    // The tug comes out of Haulover Inlet, 800 m to the south-southeast.
     const tx = SHIP.x + 300;
     const tz = SHIP.z + 750;
     world.place(tug, tx, tz, bearing(SHIP.x - tx, SHIP.z - tz));
@@ -81,6 +83,7 @@ export class TowMission extends Mission {
     this._inContact = false;
     this.maxHeel = 0;
     this.closestToBeach = Infinity;
+    this.leastWater = Infinity; // under her keel, m
     this.peakLoad = 0;
     this.parted = 0;
     this._hold = 0;
@@ -114,7 +117,9 @@ export class TowMission extends Mission {
     if (roll > 60) return this.fail('The tug was rolled over (girted) by her own towline');
     const beach = world.distanceToCoast(ship.pos.x, ship.pos.z, 3000);
     this.closestToBeach = Math.min(this.closestToBeach, beach);
-    if (beach < AGROUND) return this.fail('The ship has gone aground off Miami Beach');
+    if (beach < AGROUND) return this.fail('The ship has gone aground off Bal Harbour');
+    this.leastWater = Math.min(this.leastWater, ship.shallow.ukc - ship.shallow.squat);
+    if (ship.shallow.ground.touching) return this.fail(`The ship has gone aground on the shoals in ${ship.shallow.depth.toFixed(1)} m`);
 
     const tl = this.towline;
     if (tl) {
@@ -219,7 +224,7 @@ export class TowMission extends Mission {
       { label: 'Contact with the ship', detail: this.contacts ? `${this.contacts} (worst ${this.worstContact.toFixed(2)} m/s)` : 'none', points: contact, of: 15 },
       { label: 'Tug heel', detail: `${this.maxHeel.toFixed(0)}° at worst`, points: scale(this.maxHeel, 8, 30, 15), of: 15 },
       { label: 'Anchored', detail: `${Math.round(this.final ?? 0)} m from the centre`, points: scale(this.final ?? 0, 100, ANCHORAGE.r, 15), of: 15 },
-      { label: 'Kept off the beach', detail: `closest ${(this.closestToBeach / 1000).toFixed(2)} km`, points: scale(this.closestToBeach, 1200, 500, 10), of: 10 },
+      { label: 'Kept off the shoals', detail: `least water under her keel ${this.leastWater.toFixed(1)} m`, points: scale(this.leastWater, 8, 1, 10), of: 10 },
     ];
   }
 

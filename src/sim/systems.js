@@ -362,9 +362,10 @@ export class Systems {
     }
     this._lastHdg = hdg;
 
-    // Depth under the transducer.
-    this.depth = ctx.ocean.seabedAt(v.pos.x, v.pos.z, this._sb || (this._sb = {})).depth;
-    this.underKeel = this.depth - h.T;
+    // Depth under the transducer: the charted depth under her, as the
+    // shallow-water model last read it.
+    this.depth = v.shallow ? v.shallow.depth : ctx.ocean.seabedAt(v.pos.x, v.pos.z, this._sb || (this._sb = {})).depth;
+    this.underKeel = this.depth - h.T - (v.shallow?.squat ?? 0);
 
     // Autopilot.
     const ap = this.ap;

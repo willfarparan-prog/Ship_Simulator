@@ -4,6 +4,7 @@ import { DeckWaterSim } from './deck-water.js';
 import { Systems, thrusterForce } from './systems.js';
 import { Stabilisers } from './stabilisers.js';
 import { fenderForce, berthingRecord } from './fenders.js';
+import { Shallow } from './shallow.js';
 
 // ---------------------------------------------------------------------------
 // Rigid-body boat on the sea: the simulation only, nothing drawn. The model,
@@ -197,6 +198,10 @@ export class VesselSim {
     this.lines = [];
     this.fenders = null;
     this.fender = berthingRecord();
+    // Shallow water, banks, other hulls close by, the sea bed (shallow.js).
+    // neighbours: the other hulls that can pull on this one (set by the game).
+    this.neighbours = [];
+    this.shallow = new Shallow(this);
   }
 
 
@@ -216,6 +221,7 @@ export class VesselSim {
     // Picked up and put down elsewhere: any lines are let go.
     if (this.lines) for (const ln of [...this.lines]) ln.release();
     if (this.fender) this.fender = berthingRecord();
+    this.shallow?.reset();
     this.sampleWater();
     this.wetFrac0 = this.wettedFraction();
   }
@@ -308,6 +314,7 @@ export class VesselSim {
     // Water heights change slowly compared to the physics step: sample once.
     this.sampleWater(dt);
     this.sampleFlow(dt);
+    this.shallow.update(dt);
     this.deckWater.update(dt);
     this.stabilisers.update(dt);
     // Winches on the lines (each line once: by the boat at its first end).
@@ -416,15 +423,17 @@ export class VesselSim {
     // --- Hydrodynamic forces in the body frame ------------------------------
     const FB = _f.set(0, 0, 0);
     const TB = _t.set(0, 0, 0);
-    const dragScale = p.planing ? 0.3 + 0.7 * wet : wet;
+    // Shallow water: more resistance, more sway and yaw damping (shallow.js).
+    const sh = this.shallow;
+    const dragScale = (p.planing ? 0.3 + 0.7 * wet : wet) * sh.drag;
     FB.z += this.kU * u * Math.abs(u) * dragScale;
 
-    const fs = -(this.kV * sv * Math.abs(sv) + this.cV * Math.abs(u) * sv) * wet;
+    const fs = -(this.kV * sv * Math.abs(sv) + this.cV * Math.abs(u) * sv) * wet * sh.sway;
     FB.x += fs;
     TB.z += -this.clr.y * fs;
 
     const r = this.omega.y;
-    TB.y += -(this.cR * Math.abs(u) * r + this.kR2 * r * Math.abs(r)) * wet;
+    TB.y += -(this.cR * Math.abs(u) * r + this.kR2 * r * Math.abs(r)) * wet * sh.sway;
     TB.x += -this.I.x * (p.pitchDamping ?? 0.15) * this.omega.x * wet;
     TB.z += -this.I.z * (p.rollDamping ?? 0.15) * this.omega.z * wet;
     TB.z += this.stabilisers.rollMoment(Math.max(u, 0), this.omega.z) * wet;
@@ -480,6 +489,8 @@ export class VesselSim {
     // Mooring lines and towlines, and fenders it is lying against.
     for (let i = 0; i < this.lines.length; i++) this.lines[i].force(this, F, Tq);
     fenderForce(this, this.fenders, F, Tq);
+    // Banks, squat, other hulls, and the sea bed if she is on it.
+    sh.apply(F, Tq, FB, TB);
 
     // Body-frame force/torque -> world.
     F.add(FB.applyQuaternion(q));

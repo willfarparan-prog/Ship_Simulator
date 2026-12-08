@@ -33,6 +33,8 @@ Miami to the Bahamas at 1:1, from Palm Beach to the Exumas and down to Cuba's no
 - **Channel buoys** mark the Miami Harbor entrance outside Government Cut, US style ("red right returning"): keep the red buoys to starboard coming in.
 - **Waves feel the land**: swell doesn't get round an island, and wind waves only grow as tall as the open water upwind allows (fetch). Biscayne Bay gets a short chop while the Straits get the full sea, and waves die out before the beach. The default weather is Miami's: trade wind from the east-southeast, swell from the east.
 - **The Gulf Stream** (`src/world/current.js`): the Florida Current runs north through the Straits at up to 3.4 kt in its core, 15–30 km off Miami, easing toward either side. It fades out over the shelf where the water shoals below about 100 m, so the banks, Biscayne Bay and the beaches are slack. Its set swings from north-east off the Keys to just east of north off Palm Beach. Boats are carried by it, and the HUD shows set and drift.
+- **Depths** come from the GEBCO 2025 grid (400 m cells), with the dredged Miami Harbor channel cut in from the chart (`src/world/channels.js`): 15.5 m from Fisherman's Channel out through Government Cut to the sea buoy, 160 m wide, with 1 in 5 side slopes up to the natural bottom. The HUD and the bridge's echo sounder show the depth and the water under your keel.
+- **Shallow water** (`src/sim/shallow.js`): ships squat (sink and trim) as they speed up over shallow ground, steer more sluggishly and turn wider circles, sheer away from the edge of a channel (bank effect), and pull on each other when they pass close. Run onto the bottom and she grounds for real: she rides up, trims and heels and stops on the bank, and a big ship hard aground will not come off on her own engines. `npm run shallow` checks each effect against figures for real ships.
 - **Collisions**: the coastline is solid, as are the other boats. A hit shows the impact speed on the HUD.
 
 ### Minimap and map
@@ -59,7 +61,7 @@ Esc pauses and opens the menu. Settings are saved in the browser.
 Esc → **Missions** lists jobs to do, each with a briefing, objectives on screen while you work, and a debrief with a score out of 100 and up to three stars (your best is kept in the browser). The weather is set for each mission. Abandon one from the same page.
 
 - **Alongside at Miami Beach Marina** (superyacht): lay her starboard side to on a T-head pier off the bay shore of South Beach, in 12 kt blowing straight off the berth. Land on the fenders gently, press L and the crew put four lines ashore (head line, two springs, stern line) and heave her in. Judged on berthing speed at the fenders (a pilot's landing is under 0.1 m/s; over 0.75 m/s fails), hard contact, time, lying on the marks, and how hard the fenders were squeezed.
-- **Dead ship off Miami Beach** (tug): a 220 m container ship has lost her engine and is drifting toward the beach in 22 kt from the east. Get under her bow, press L to pass the towline (it pays out to 110 m), tow her out to the anchorage (yellow buoys, ringed on the chart), slow her under 2 kt inside it so she can let go her anchor, then slip the tow (L). A dead ship carries her way a long time, so start slowing early. Judged on time, the towline's peak load (it parts past its breaking load; one spare), contact with the ship, tug heel and where she anchors.
+- **Dead ship off Bal Harbour** (tug): a 220 m container ship (11 m draft) has lost her engine two miles off and is drifting toward the shoals in 22 kt from the east; if she touches bottom the mission fails. Get under her bow, press L to pass the towline (it pays out to 110 m), tow her out to the anchorage (yellow buoys, ringed on the chart), slow her under 2 kt inside it so she can let go her anchor, then slip the tow (L). A dead ship carries her way a long time, so start slowing early. Judged on time, the towline's peak load (it parts past its breaking load; one spare), contact with the ship, tug heel, where she anchors and how much water she kept under her keel.
 
 `npm run missions` plays both headless with a robot at the helm and prints the debriefs, so a physics change that breaks a mission shows up.
 
@@ -124,7 +126,7 @@ In bridge view a console along the bottom of the screen also carries what the sk
 
 ## Next steps
 
-1. Running aground on the real depths, and waves that slow, steepen and break over the shallows.
+1. Waves that slow, steepen and break over the shallows, and a tide.
 2. Engine and water sound.
 3. More missions: tug assist (pushing and pulling a ship onto a berth), pilotage in through Government Cut, night and fog runs, and AI traffic to give way to.
 4. Wakes for the boats you aren't driving (only the boat you drive makes simulated waves; the others leave just the foam trail).

@@ -144,6 +144,19 @@ export async function loadBathymetry() {
   return { tex, depths, murk, w: W, h: H, minX: MIN_X, minZ: MIN_Z, sizeX: W * CELL, sizeZ: H * CELL };
 }
 
+/** Depth (m) at world (x, z) from the map loadBathymetry gives, bilinear. */
+export function seabedDepth(m, x, z) {
+  const fx = Math.min(Math.max(((x - m.minX) / m.sizeX) * m.w - 0.5, 0), m.w - 1.001);
+  const fz = Math.min(Math.max(((z - m.minZ) / m.sizeZ) * m.h - 0.5, 0), m.h - 1.001);
+  const i = Math.floor(fx);
+  const j = Math.floor(fz);
+  const tx = fx - i;
+  const tz = fz - j;
+  const k = j * m.w + i;
+  const d = m.depths;
+  return (d[k] + (d[k + 1] - d[k]) * tx) * (1 - tz) + (d[k + m.w] + (d[k + m.w + 1] - d[k + m.w]) * tx) * tz;
+}
+
 function smooth(a, b, x) {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
   return t * t * (3 - 2 * t);

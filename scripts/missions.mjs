@@ -5,14 +5,25 @@
 //   npm run missions -- tow-container one of them (--trace for a log)
 //
 // Each mission is played on the test sea (flat water, the mission's own
-// wind) against the game's real coastline, with the same collisions as
-// the game. The robot skips the open-water legs (it puts the boat at the
+// wind) against the game's real coastline and charted depths (the GEBCO sea
+// bed with the dredged channels), with the same collisions as the game. The robot skips the open-water legs (it puts the boat at the
 // pier or under the ship's bow, as a player would arrive) and then does the
 // part the mission is about: coming alongside and making fast, or passing
 // the towline and towing. It prints each debrief and fails if a mission
 // cannot be finished, so a change to the physics that breaks a mission
 // shows up here.
 // ---------------------------------------------------------------------------
+
+import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+
+// Node's fetch has no file: URLs, and the sea-bed loader asks for one.
+const netFetch = globalThis.fetch;
+globalThis.fetch = async (u, ...rest) => {
+  if (!String(u).startsWith('file:')) return netFetch(u, ...rest);
+  const b = await readFile(fileURLToPath(String(u)));
+  return { ok: true, arrayBuffer: async () => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) };
+};
 
 const ctx2d = new Proxy(function () {}, {
   get: (t, k) => (k === 'measureText' ? () => ({ width: 10 }) : () => ctx2d),
@@ -31,14 +42,18 @@ const { Land } = await import('../src/world/land.js');
 const { collideStatic, collidePair } = await import('../src/world/collision.js');
 const { MISSIONS } = await import('../src/missions/index.js');
 const { KT, bearing, fmtTime } = await import('../src/missions/mission.js');
+const { loadBathymetry, seabedDepth } = await import('../src/water/bathy.js');
+const { chartedDepth } = await import('../src/world/channels.js');
 
 const args = process.argv.slice(2);
 const trace = args.includes('--trace');
 const only = args.find((a) => !a.startsWith('--'));
 const land = new Land(new THREE.Scene());
+const bathy = await loadBathymetry();
 
 function setup(entry) {
-  const sea = new TestSea({ depth: 15 }); // off Miami Beach
+  const basins = [];
+  const sea = new TestSea({ depth: chartedDepth({ seabed: (x, z) => seabedDepth(bathy, x, z), land, extra: () => basins }) });
   const boats = {};
   for (const def of FLEET) boats[def.id] = new VesselSim(def, sea, buildModel(def).profile);
   for (const v of Object.values(boats)) v.impact = 0;
@@ -56,7 +71,10 @@ function setup(entry) {
       sea.params.windFrom = windFrom;
     },
     distanceToCoast: (x, z, r) => land.distanceToCoast(x, z, r),
-    addPier: (p) => piers.push(p),
+    addPier(p) {
+      piers.push(p);
+      if (p.basin) basins.push(p.basin);
+    },
     addLine: () => {},
     removeLine: () => {},
     flash: (text) => trace && console.log(`   [${fmtTime(mission.time)}] ${text.replace(/<[^>]+>/g, '')}`),
@@ -64,6 +82,7 @@ function setup(entry) {
   const mission = entry.make();
   mission.start(world);
   const active = Object.values(boats).filter((v) => v === mission.v || v === mission.ship);
+  for (const v of active) v.neighbours = active;
   const ctx = { ocean: sea, waypoint: null };
   /** One tick of the game: boats, collisions, the mission. */
   const tick = () => {

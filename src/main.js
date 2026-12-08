@@ -29,6 +29,7 @@ import { MISSIONS } from './missions/index.js';
 import { MissionUI } from './ui/missions.js';
 import { PierView } from './world/piers.js';
 import { Ropes } from './world/ropes.js';
+import { chartedDepth } from './world/channels.js';
 
 const KT = 0.514444; // m/s per knot
 
@@ -129,6 +130,8 @@ const vessels = FLEET.map((def) => {
   return v;
 });
 let active = vessels[0];
+// Every hull can feel every other one passing close (sim/shallow.js).
+for (const v of vessels) v.neighbours = vessels;
 
 // Water that reacts to the boat you're driving: a GPU wave simulation round it
 // (bow waves, the V-shaped wake, foam) plus spray thrown off every hull nearby.
@@ -426,6 +429,11 @@ const pierObstacles = [];
 let missionBuoys = null;
 const ropes = new Ropes(scene);
 const missionRunning = () => mission?.status === 'running';
+// Charted depth for the boats (squat, banks, grounding, the echo sounder):
+// the sea bed with the dredged channels, and any basin a mission dredges.
+const missionBasins = [];
+const _sb = {};
+ocean.depthAt = chartedDepth({ seabed: (x, z) => ocean.seabedAt(x, z, _sb).depth, land, extra: () => missionBasins });
 
 const missionWorld = {
   vessel: (id) => vessels.find((v) => v.def.id === id),
@@ -458,6 +466,7 @@ const missionWorld = {
   addPier(pier) {
     missionPiers.push({ pier, view: new PierView(scene, pier) });
     pierObstacles.push(...pier.obstacles);
+    if (pier.basin) missionBasins.push(pier.basin);
   },
   addLine: (line) => ropes.add(line, line.name === 'Towline' ? 0.1 : 0.05),
   removeLine: (line) => ropes.remove(line),
@@ -517,6 +526,7 @@ function endMission() {
   for (const p of missionPiers) p.view.dispose();
   missionPiers = [];
   pierObstacles.length = 0;
+  missionBasins.length = 0;
   for (const v of vessels) v.fenders = null;
   ropes.clear();
   missionBuoys?.group.removeFromParent();
@@ -590,7 +600,26 @@ function vesselHud() {
     <b>Throttle</b> ${(v.throttleCmd * 100).toFixed(0)}% <span class="bar">${bar(v.engine)}</span><br>
     <b>${steerName}</b> ${Math.abs(steerDeg).toFixed(0)}°${side} <span class="bar">${bar(v.steer / THREE.MathUtils.degToRad(p.maxSteer))}</span><br>
     <b>Roll</b> ${att.roll.toFixed(1)}° · <b>Pitch</b> ${att.pitch.toFixed(1)}°<br>
+    ${depthHud(v)}
     ${v.impact > 0.3 ? `<b style="color:#ff6b5a">Contact!</b> ${(v.impact / KT).toFixed(1)} kt impact<br>` : ''}`;
+}
+/** Depth, water under the keel, squat, a bank close by; aground. */
+function depthHud(v) {
+  const sh = v.shallow;
+  const g = sh.ground;
+  if (g.touching) {
+    const what = g.aground ? 'AGROUND' : 'Touching bottom';
+    return `<b style="color:#ff6b5a">${what}</b> in ${sh.depth.toFixed(1)} m${g.holed ? ' · hull holed' : ''} · hit at ${(g.worst / KT).toFixed(1)} kt<br>`;
+  }
+  if (sh.depth >= 199) return '<b>Depth</b> over 200 m<br>';
+  const ukc = sh.ukc - sh.squat;
+  const warn = ukc < 1 ? 'color:#ff6b5a' : ukc < 3 ? 'color:#ffb347' : '';
+  return (
+    `<b>Depth</b> ${sh.depth.toFixed(1)} m · <span style="${warn}">${ukc.toFixed(1)} m under the keel</span>` +
+    (sh.squat > 0.05 ? ` · squat ${sh.squat.toFixed(2)} m` : '') +
+    (Math.abs(sh.bank) > 0.2 && v.speed > 1 ? ` · <span style="color:#ffb347">bank to ${sh.bank > 0 ? 'starboard' : 'port'}</span>` : '') +
+    '<br>'
+  );
 }
 function updateHud(dt, waterH) {
   fpsFrames++;
@@ -683,6 +712,10 @@ function frame() {
     if (missionRunning()) mission.tick(TICK, missionWorld);
   }
   checkMissionEnd();
+  // Your boat has just touched the bottom.
+  const g = active.shallow.ground;
+  if (g.touching && !g.told) missionUI.toast(`${g.holed ? 'Hard aground' : 'Touched bottom'} at ${(g.worst / KT).toFixed(1)} kt${g.holed ? ' - the hull is holed' : ''}`);
+  g.told = g.touching;
   ocean.setSampleTime(ocean.time);
   for (const v of vessels) {
     v.renderPose(tickAcc / TICK);

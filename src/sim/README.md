@@ -14,7 +14,8 @@ way: anything that draws goes in `src/vessels/`, `src/water/` or `src/ui/`.
 | `stabilisers.js` | Roll damping hardware: bilge keels (`physics.bilgeKeels`, quadratic in roll rate) and active fin stabilisers (`physics.fins`: lift with the square of the speed, plus a zero-speed flapping flow; the controller works against roll rate and heel within the fins' angle and rate limits). | part of the vessel component |
 | `lines.js` | Ropes: mooring lines and towlines between two boats or a boat and a bollard. Slack until taut, then a spring whose stiffness comes from the rope's breaking load and its stretch at break (so a long line is softer), with damping; parts past its breaking load. A winch heaves in to a holding load or pays out to a length. `fittings()` gives the fairleads and chocks from the hull. | `UMooringLineComponent` |
 | `fenders.js` | Fender runs along a pier face: a reaction that grows with the squeeze per metre of hull in contact, stiffening hard once bottomed out, and giving back only part of it on the rebound (rubber hysteresis). Keeps a berthing record per boat (speed at first touch, peak force and squeeze). | part of the berth actor |
-| `test-sea.js` | `TestSea`: still water or regular Airy waves, from a formula. For the reference runs. | test fixture |
+| `shallow.js` | Shallow water and close quarters: squat (Barrass), the extra sway and yaw damping and resistance of shallow water (a wider turning circle, a slower answer to the helm), bank effect (stern sucked to a near bank, bow pushed off it), ship-to-ship interaction (hulls drawn together abeam, bows sheering), and grounding (keel and bilge points on the sea bed: a stiff spring and sliding friction; keeps a grounding record). | part of the vessel component |
+| `test-sea.js` | `TestSea`: still water or regular Airy waves, from a formula, over a flat bottom or one given as a function (a channel, a shelving bank). For the reference runs and the shallow-water checks. | test fixture |
 | `scenarios.js` | The reference manoeuvres and the code that runs them. | automation tests |
 | `math.js` | The vector/quaternion types the core uses (from Three.js, maths only). | `FVector`, `FQuat` |
 
@@ -31,6 +32,11 @@ and `TestSea` both answer them; an Unreal ocean must as well.
 | `orbitalVelocity(x, z, depth, out)` | the waves' horizontal water velocity `depth` m down, into `out.x`, `out.z` |
 | `currentAt(x, z, out)` | surface current, m/s, into `out.x`, `out.z` |
 | `seabedAt(x, z, out)` | `out.depth`, metres |
+| `depthAt(x, z)` | optional: the charted depth, metres (0 on land). The game's is the GEBCO sea bed with the dredged channels cut in (`world/channels.js`); without it boats use `seabedAt`. |
+
+A boat also reads `boat.neighbours`, the other hulls that can pull on it
+when they pass close (anything with `pos`, `vel`, `heading`, `speed` and
+`def.hull`); the game gives every boat the whole fleet.
 
 ## Time
 
@@ -110,6 +116,27 @@ load, 18% stretch), hauled in to 2 t each; the tug's towline is a 200 t nylon
 hawser (20% stretch). The pier's fenders give 50 kN per metre of hull at
 0.5 m squeeze. At full power one 70 t tug tows the dead 66,000 t container
 ship at about 6 kt into a 22 kt head wind, with about 47 t on the line.
+
+## Shallow water
+
+`shallow.js` reads the depth under the bow, middle and stern and a beam and
+three beams out on either side once a tick, and adds its forces every
+substep. Everything in it fades to nothing at three drafts of water, so deep
+water is unchanged (the reference runs still match). Figures, from
+`npm run shallow` (container ship, 11 m draft):
+
+- squat at 10 kt in 13.2 m: 0.66 m at the bow, 0.24 m at the stern
+  (Barrass, open water: 0.71 m)
+- tactical diameter: 2.4 ship lengths in deep water, 5.4 in 1.2 drafts
+- 40 m off the centreline of a 160 m channel at 8 kt: she sheers 6° away
+  from the near bank in a minute with the rudder amidships, and needs 9° of
+  helm toward it to hold her line
+- a tanker overtaking 40 m off: 2° of sheer and 9° of helm in deep water;
+  7° and 30° of helm in 18 m, and the hulls close to 12 m
+- run onto a shelving bank at 10 kt she slides about 100 m, stops with 5%
+  of her weight on the bottom and cannot back off on her engines (astern
+  thrust is about 0.3% of her weight; she needs tugs); the superyacht at
+  3 kt backs off
 
 ## Reference runs
 

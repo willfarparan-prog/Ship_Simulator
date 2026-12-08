@@ -52,8 +52,13 @@ export class TestSea {
     return out;
   }
 
+  /** depth: metres, or a function (x, z) => metres (a channel, a shoal). */
+  depthAt(x, z) {
+    return typeof this.depth === 'function' ? this.depth(x, z) : this.depth;
+  }
+
   seabedAt(x, z, out = {}) {
-    out.depth = this.depth;
+    out.depth = this.depthAt(x, z);
     return out;
   }
 }
