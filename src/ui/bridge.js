@@ -1,7 +1,7 @@
 import { drawChart } from './mapdraw.js';
 import { TELEGRAPH, VHF_CHANNELS } from '../sim/systems.js';
 import { unproject, formatLatLon, NM } from '../world/geo.js';
-import { encounter, describe, describeRestricted, STATUS } from '../sim/colregs.js';
+import { encounter, holdEncounter, describe, describeRestricted, STATUS } from '../sim/colregs.js';
 import './bridge.css';
 
 // ---------------------------------------------------------------------------
@@ -210,6 +210,7 @@ export class Bridge {
     this.drawT = 0;
     this.v = null;
     this.signal = null;
+    this.held = new WeakMap(); // each target's meeting, as first judged
   }
 
   /** Is the console up for this camera mode? */
@@ -225,6 +226,7 @@ export class Bridge {
 
   build(v) {
     this.v = v;
+    this.held = new WeakMap();
     const s = v.systems;
     const p = v.def.physics;
     this.root.innerHTML = '';
@@ -505,10 +507,12 @@ export class Bridge {
     const vis = this.visibleFor(mode);
     if (this.root.hidden === vis) this.root.hidden = !vis;
     if (v !== this.v) this.build(v);
-    // The depth trace keeps running with the console hidden.
+    // The depth trace keeps running with the console hidden, and so does
+    // judging the targets: a meeting is judged when it first becomes a risk.
     this.traceT += dt;
     if (this.traceT > 0.5) {
       this.traceT = 0;
+      this.judgeTargets(ctx);
       this.depthTrace.push(v.systems.underKeel ?? 0);
       if (this.depthTrace.length > 120) this.depthTrace.shift();
     }
@@ -1104,23 +1108,41 @@ export class Bridge {
     this.alarmText.innerHTML = msgs.length ? msgs.map((m, i) => `<div class="${i === 0 && s.messageT > 0 && s.message === m ? 'msg' : 'alarm'}">${m}</div>`).join('') : '<div class="ok">No alarms</div>';
   }
 
+  /** Every other boat and ship, with how she bears on you now. */
+  meetings(ctx) {
+    const v = this.v;
+    const own = { x: v.pos.x, z: v.pos.z, hdg: v.heading, vx: v.vel.x, vz: v.vel.z, status: STATUS.power };
+    const others = ctx.world.traffic ? [...ctx.world.vessels, ...ctx.world.traffic] : ctx.world.vessels;
+    return others
+      .filter((o) => o !== v)
+      .map((o) => {
+        const tgt = { x: o.pos.x, z: o.pos.z, hdg: o.heading, vx: o.vel.x, vz: o.vel.z, status: o.status ?? STATUS.power };
+        return { o, own, tgt, e: encounter(own, tgt) };
+      });
+  }
+
+  /** Keep each meeting as first judged (holdEncounter), once you can see her. */
+  judgeTargets(ctx) {
+    const vis = ctx.world.visibility ?? Infinity;
+    for (const { o, own, tgt, e } of this.meetings(ctx)) {
+      const unseen = vis < 3704 && e.range > vis;
+      const held = unseen ? null : holdEncounter(this.held.get(o), own, tgt, e);
+      if (held) this.held.set(o, held);
+      else this.held.delete(o);
+    }
+  }
+
   /**
    * The target that matters most on the scope (the soonest closest
    * approach inside half a mile, else the nearest), with its CPA and what
    * the Rules of the Road ask of you (sim/colregs.js).
    */
   targetLine(ctx) {
-    const v = this.v;
     const range = RANGES[this.rangeIdx] * NM;
-    const own = { x: v.pos.x, z: v.pos.z, hdg: v.heading, vx: v.vel.x, vz: v.vel.z, status: STATUS.power };
     let best = null;
     let bestE = null;
     let risky = false;
-    const others = ctx.world.traffic ? [...ctx.world.vessels, ...ctx.world.traffic] : ctx.world.vessels;
-    for (const o of others) {
-      if (o === v) continue;
-      const tgt = { x: o.pos.x, z: o.pos.z, hdg: o.heading, vx: o.vel.x, vz: o.vel.z, status: o.status ?? STATUS.power };
-      const e = encounter(own, tgt);
+    for (const { o, e } of this.meetings(ctx)) {
       if (e.range > range) continue;
       const risk = e.cpa < 0.5 * NM && e.tcpa > 0 && e.tcpa < 1200;
       const better = !best || (risk && !risky) || (risk === risky && (risk ? e.tcpa < bestE.tcpa : e.range < bestE.range));
@@ -1137,7 +1159,8 @@ export class Bridge {
     // Rule 19: in restricted visibility, with her not in sight, nobody stands on.
     const vis = ctx.world.visibility ?? Infinity;
     const unseen = vis < 3704 && e.range > vis;
-    const rules = risky ? `<br><span class="${unseen || e.role === 'give-way' || e.role === 'both' ? 'bad' : 'dim'}">${unseen ? describeRestricted(e) : describe(e)}</span>` : '';
+    const first = this.held.get(best) ?? e; // who gives way, as first judged
+    const rules = risky ? `<br><span class="${unseen || first.role === 'give-way' || first.role === 'both' ? 'bad' : 'dim'}">${unseen ? describeRestricted(e) : describe(first)}</span>` : '';
     return `<b>${best.def.name}</b> ${pad3(e.bearing)}° ${(e.range / NM).toFixed(2)} nm · <span class="${danger ? 'bad' : ''}">CPA ${cpa.toFixed(2)} nm${e.tcpa > 0 ? ` in ${(e.tcpa / 60).toFixed(0)} min` : ' (opening)'}</span>${rules}`;
   }
 }

@@ -26,6 +26,7 @@
 // ---------------------------------------------------------------------------
 
 const D2R = Math.PI / 180;
+const NM = 1852;
 
 /** Bearing (degrees true) of the vector (dx, dz). */
 export const bearingOf = (dx, dz) => ((Math.atan2(dx, -dz) / D2R) + 360) % 360;
@@ -120,6 +121,26 @@ export function encounter(own, tgt, out = {}) {
   out.kind = 'crossing';
   out.role = rel < 180 ? 'give-way' : 'stand-on';
   return out;
+}
+
+/**
+ * Who gives way is settled when risk of collision first arises, and holds as
+ * the bearing changes (as Rule 13(d) has it for overtaking): a ship drawing
+ * across your bow does not swap your duties. Returns what to keep for this
+ * target, { kind, role, rel, state }, or null for nothing.
+ *   held  what was kept for her last time (or null)
+ *   e     encounter(own, tgt) now
+ * Judged afresh once she is past or the risk has plainly gone, and when
+ * either of you stops or gets under way (which changes the rule, Rule 18).
+ */
+export function holdEncounter(held, own, tgt, e) {
+  if (e.tcpa <= 0 || e.tcpa > 1500 || e.cpa > 0.75 * NM) return null;
+  const stopped = (s) => Math.hypot(s.vx, s.vz) < 0.3;
+  const state = (stopped(own) ? 1 : 0) + (stopped(tgt) ? 2 : 0);
+  if (held && held.state === state) return held;
+  // Risk begins closer than it ends, so it does not flicker at the edge.
+  if (e.cpa >= 0.5 * NM || e.tcpa >= 1200) return null;
+  return { kind: e.kind, role: e.role, rel: e.rel, state };
 }
 
 /** A short phrase for the bridge: "crossing from starboard - give way (Rule 15)". */

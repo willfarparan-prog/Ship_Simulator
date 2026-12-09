@@ -40,7 +40,7 @@ const { Land } = await import('../src/world/land.js');
 const { Traffic, TRAFFIC_TYPES, safeDistance } = await import('../src/sim/traffic.js');
 const { ROUTES, inChannel } = await import('../src/world/traffic-routes.js');
 const { unproject, project } = await import('../src/world/geo.js');
-const { STATUS, angleTo } = await import('../src/sim/colregs.js');
+const { STATUS, angleTo, encounter, holdEncounter } = await import('../src/sim/colregs.js');
 const { loadBathymetry, seabedDepth } = await import('../src/water/bathy.js');
 const { chartedDepth } = await import('../src/world/channels.js');
 
@@ -246,6 +246,35 @@ duel(
     check(minGap > dSafe * 0.5, `passed clear (${minGap.toFixed(0)} m)`);
   },
 );
+
+// The advice on the bridge: judged when the risk first arises, and kept.
+{
+  console.log('== Advice as she crosses your bow');
+  const you = (t, kts = 8) => ({ x: 0, z: -kts * KT * t, hdg: 0, vx: 0, vz: -kts * KT, status: STATUS.power });
+  // From your port side, passing 300 m ahead of you after five minutes.
+  const her = (t) => ({ x: 12 * KT * (t - 300) + 300, z: -8 * KT * 300 - 300, hdg: 90, vx: 12 * KT, vz: 0, status: STATUS.power });
+  const raw = new Set();
+  const kept = new Set();
+  let held = null;
+  for (let t = 0; t < 400; t += 1) {
+    const own = you(t);
+    const tgt = her(t);
+    const e = encounter(own, tgt);
+    held = holdEncounter(held, own, tgt, e);
+    if (e.tcpa > 0 && e.cpa < 0.5 * NM) raw.add(e.role);
+    if (held) kept.add(held.role);
+  }
+  check(raw.has('give-way') && raw.has('stand-on'), `the bearing alone would have changed its mind (${[...raw].join(', ')})`);
+  check(kept.size === 1 && kept.has('stand-on'), `kept: ${[...kept].join(', ')}`);
+  check(held === null, 'and dropped once she is past');
+  // Lying stopped she must keep clear of you; get under way and it is judged again.
+  const still = { ...you(0), vx: 0, vz: 0 };
+  const tgt = { x: 2000, z: 0, hdg: 270, vx: -12 * KT, vz: 0, status: STATUS.power };
+  const first = holdEncounter(null, still, tgt, encounter(still, tgt));
+  const moving = { x: 0, z: 800, hdg: 0, vx: 0, vz: -8 * KT, status: STATUS.power };
+  const second = holdEncounter(first, moving, tgt, encounter(moving, tgt));
+  check(first?.kind === 'status' && first.role === 'stand-on' && second?.kind === 'crossing' && second.role === 'give-way', `stopped: ${first?.kind}, ${first?.role}; under way: ${second?.kind}, ${second?.role}`);
+}
 
 // --- 3. A busy hour off Miami -------------------------------------------------
 
