@@ -932,7 +932,7 @@ export function echoScreen(c, W, H, d, trace) {
 
 /**
  * Engine order plate under a fore-and-aft telegraph lever, seen from above
- * with ahead at the top. pos(k) gives each order's place along the plate
+ * with ahead at the top. pos[k] gives each order's place along the plate
  * (-1 bottom .. 1 top) so the labels sit where the lever's knob stops.
  */
 export function telegraphPlate(c, W, H, d, pos) {
@@ -941,7 +941,7 @@ export function telegraphPlate(c, W, H, d, pos) {
   c.fillStyle = '#050505';
   c.fillRect(W * 0.44, H * 0.03, W * 0.12, H * 0.94); // the lever's slot
   TELEGRAPH.forEach(([name], k) => {
-    const y = H / 2 - pos(k) * H * 0.46;
+    const y = H / 2 - pos[k] * H * 0.46;
     const on = k === d.order;
     const col = k < 4 ? '#e8352b' : k > 4 ? '#2fbf4a' : '#f2f2f2';
     const words = name.replace(' astern', '').replace(' ahead', '').toUpperCase();
@@ -965,3 +965,96 @@ export function standbyScreen(c, W, H, d, title) {
 }
 
 export { wrap180 };
+
+// --- Faces by name -------------------------------------------------------------------
+
+/** White-faced, chrome-ringed go-fast gauges (Livorsi style). */
+const LIVORSI = { face: '#f4f2ec', ink: '#111111', needle: '#d8231c', bezel: 'chrome', hubColor: '#222' };
+const FUEL_MARK = (v) => (v === 0 ? 'E' : v === 1 ? 'F' : '½');
+const GO_FAST = {
+  tach0: (d) => tach(d, 0),
+  tach1: (d) => tach(d, 1),
+  mph: (d) => ({ value: d.sog * 1.15078, min: 0, max: 100, a0: -130, a1: 130, major: 10, minor: 5, labels: 20, title: 'MPH', labelSize: 0.15 }),
+  fuel: (d) => ({ value: d.fuel, min: 0, max: 1, a0: -60, a1: 60, major: 0.25, labels: 0.5, fmt: FUEL_MARK, title: 'FUEL', zones: [[0, 0.12, '#d8231c', 0.12]], labelSize: 0.22, titleY: 0.5 }),
+  oil: (d) => ({ value: d.oilPsi, min: 0, max: 100, a0: -60, a1: 60, major: 25, labels: 50, title: 'OIL PSI', labelSize: 0.22, titleY: 0.5 }),
+  temp: (d) => ({ value: d.waterF, min: 100, max: 250, a0: -60, a1: 60, major: 50, labels: 150, title: 'TEMP °F', zones: [[220, 250, '#d8231c', 0.12]], labelSize: 0.22, titleY: 0.5 }),
+  volts: (d) => ({ value: d.volts, min: 8, max: 18, a0: -60, a1: 60, major: 2, labels: 4, title: 'VOLTS', labelSize: 0.22, titleY: 0.5 }),
+};
+function tach(d, i) {
+  return { value: Math.abs(d.rpm[i] ?? 0) / 1000, min: 0, max: 7, a0: -130, a1: 130, major: 1, minor: 0.5, labels: 1, zones: [[6.2, 7, '#d8231c', 0.08]], title: `${i ? 'STBD' : 'PORT'} RPM×1000` };
+}
+export function goFastGauge(c, W, H, d, which) {
+  dial(c, W, { ...LIVORSI, ...GO_FAST[which](d) });
+}
+
+/** The ships' alarm panel tiles. */
+const SHIP_ALARMS = [
+  ['ME STOP', (d) => d.engState[0] !== 'running'],
+  ['LOW FUEL', (d) => d.fuel < 0.1],
+  ['SHALLOW', (d) => d.alarms.some((a) => a.startsWith('Shallow'))],
+  ['OFF COURSE', (d) => d.alarms.some((a) => a.includes('Off course'))],
+  ['NAV LTS', (d) => !d.lights],
+  ['HEAVY ROLL', (d) => d.alarms.includes('Heavy roll')],
+  ['ANCHOR', (d) => d.alarms.includes('Anchor dragging')],
+  ['BNWAS', () => false],
+];
+
+/** The go-fast's rocker switches. */
+const GO_FAST_SWITCHES = [
+  ['NAV', (d) => d.lights],
+  ['ANCHOR', () => false],
+  ['BILGE', (d) => d.fuel >= 0 && d.alarms.some((a) => a.startsWith('Water'))],
+  ['BLOWER', (d) => d.engState.some((s) => s === 'starting')],
+  ['HORN', () => false],
+  ['U/W LTS', (d) => d.underwaterLights],
+  ['WIPER', () => false],
+  ['TABS', () => true],
+];
+
+/** The tug's overhead LED repeaters. */
+const REPEATERS = {
+  hdg: ['HEADING', (d) => d.hdg.toFixed(1), '°'],
+  stw: ['SPEED', (d) => d.stw.toFixed(1), 'KN'],
+  depth: ['DEPTH', (d) => (d.depth > 999 ? '---' : d.depth.toFixed(1)), 'M'],
+  tws: ['WIND', (d) => d.tws.toFixed(0), 'KN'],
+};
+
+/** The container ship's bow thruster dial: a rudder indicator reading per cent. */
+export function bowThrusterIndicator(c, W, H, d) {
+  rudderIndicator(c, W, H, { ...d, rudder: d.thruster * 100, rudderCmd: d.thruster * 100, maxRudder: 100 });
+  c.fillStyle = '#121416';
+  c.fillRect(0, H * 0.86, W, H * 0.1);
+  txt(c, 'BOW THRUSTER %', W / 2, H * 0.92, H * 0.045, '#9aa3ab');
+}
+
+/**
+ * Every face a layout can put on a screen, by name: (c, W, H, d, k, ...args),
+ * k being the cockpit (its radar and chart pictures, the bridge's depth trace).
+ * The Unreal port (SimCore/CockpitFaces.cpp) draws the same faces by these names.
+ */
+export const FACES = {
+  radar: (c, W, H, d, k) => radarScreen(c, W, H, d, k.scope.c),
+  chart: (c, W, H, d, k, style) => chartScreen(c, W, H, d, k.chart.c, style),
+  conning: (c, W, H, d) => conningScreen(c, W, H, d),
+  echo: (c, W, H, d, k) => echoScreen(c, W, H, d, k.bridge?.depthTrace ?? []),
+  engines: (c, W, H, d, k, title) => engineScreen(c, W, H, d, title),
+  rudder: (c, W, H, d) => rudderIndicator(c, W, H, d),
+  rot: (c, W, H, d, k, max) => rotIndicator(c, W, H, d, max),
+  rpm: (c, W, H, d, k, i, label) => rpmIndicator(c, W, H, d, i, label),
+  speed: (c, W, H, d, k, max) => speedIndicator(c, W, H, d, max),
+  compass: (c, W, H, d, k, label) => compassRepeater(c, W, H, d, label),
+  wind: (c, W, H, d) => windIndicator(c, W, H, d),
+  clock: (c, W, H, d) => clockFace(c, W, H, d),
+  azimuth: (c, W, H, d, k, i, label) => azimuthIndicator(c, W, H, d, i, label),
+  repeater: (c, W, H, d, k, what) => {
+    const [label, value, units] = REPEATERS[what];
+    digitalRepeater(c, W, H, label, value(d), units);
+  },
+  autopilot: (c, W, H, d) => autopilotPanel(c, W, H, d),
+  vhf: (c, W, H, d) => vhfPanel(c, W, H, d),
+  shipAlarms: (c, W, H, d) => alarmPanel(c, W, H, d, SHIP_ALARMS),
+  goFastSwitches: (c, W, H, d) => switchPanel(c, W, H, d, GO_FAST_SWITCHES),
+  telegraph: (c, W, H, d, k, pos) => telegraphPlate(c, W, H, d, pos),
+  bowThruster: (c, W, H, d) => bowThrusterIndicator(c, W, H, d),
+  gauge: (c, W, H, d, k, which) => goFastGauge(c, W, H, d, which),
+};

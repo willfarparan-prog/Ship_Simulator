@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mat, mergeByMaterial, rbox, box, cyl, sphere, add, GLOSS, CHROME, STEEL, RUBBER, SEAT } from '../vessels/parts.js';
 import { unproject } from '../world/geo.js';
 import { LAYOUTS } from './layouts.js';
+import { FACES } from './draw.js';
 
 // ---------------------------------------------------------------------------
 // The helm of each boat as a working 3D cockpit: consoles, screens and dials
@@ -21,9 +22,26 @@ import { LAYOUTS } from './layouts.js';
 const KT = 0.514444;
 const DEG = Math.PI / 180;
 
-/** One display or dial face: a canvas on a plane, facing +z (aft) in its parent. */
+/**
+ * What turns the moving controls: each is one part turning about one of its
+ * own axes by gain x one of these readings (the Unreal port has the same list).
+ */
+export const SIGNALS = {
+  steer: (d) => d.steerFrac, // the wheel's place, -1 port .. 1 starboard
+  order: (d) => d.order - 4, // telegraph steps from Stop
+  throttle: (d) => d.thrCmd,
+  thruster: (d) => d.thruster,
+  az0: (d) => d.az[0] ?? 0, // thrust direction, degrees off the bow
+  az1: (d) => d.az[1] ?? 0,
+  power: (d) => Math.abs(d.engine),
+};
+
+/**
+ * One display or dial face: a canvas on a plane, facing +z (aft) in its parent.
+ * face: [name, ...args], a face from draw.js's FACES.
+ */
 export class Screen {
-  constructor(w, h, { px = 512, hz = 10, draw, lit = false, glow = 1 }) {
+  constructor(w, h, { px = 512, hz = 10, face, lit = false, glow = 1 }) {
     this.W = px;
     this.H = Math.max(8, Math.round((px * h) / w));
     this.canvas = document.createElement('canvas');
@@ -43,7 +61,11 @@ export class Screen {
     this.mesh.userData.noShadow = true;
     this.hz = hz;
     this.t = Math.random() / hz;
-    this.draw = draw;
+    this.face = face;
+    const [name, ...args] = face;
+    const fn = FACES[name];
+    if (!fn) throw new Error(`no instrument face ${name}`);
+    this.draw = (c, W, H, d, env) => fn(c, W, H, d, env, ...args);
   }
 
   render(d, env) {
@@ -66,7 +88,7 @@ export class Cockpit {
     this.static = new THREE.Group(); // merged into a few meshes after building
     this.group.add(this.static);
     this.screens = [];
-    this.movers = [];
+    this.rigs = []; // { node, axis, signal, gain }
     this.pitch = -0.05; // default look in the bridge view (radians, - = down)
     this.t = 0;
     this.sweep = 0;
@@ -123,9 +145,11 @@ export class Cockpit {
     return s;
   }
 
-  /** Something that moves every frame: fn(d, dt). */
-  move(fn) {
-    this.movers.push(fn);
+  /** A part that turns about its own `axis` ('x', 'y' or 'z') by gain x SIGNALS[signal](d) radians. */
+  rig(node, axis, signal, gain) {
+    if (!SIGNALS[signal]) throw new Error(`no signal ${signal}`);
+    node.userData.noMerge = true;
+    this.rigs.push({ node, axis, signal, gain });
   }
 
   /** A console cabinet from a side profile [[z, y], ...] (any order round the outline), w wide at x. */
@@ -189,14 +213,12 @@ export class Cockpit {
     }
     cyl(base, r * 0.12, r * 0.6, 0x1a1a1a, 0, 0, -r * 0.3, 'z', STEEL, 12); // shaft
     // Clockwise (as the helmsman sees it) for starboard.
-    this.move((d) => {
-      spin.rotation.z = -d.steerFrac * turns * Math.PI * 2;
-    });
+    this.rig(spin, 'z', 'steer', -turns * Math.PI * 2);
     return spin;
   }
 
-  /** A throttle or engine lever on a frame (pivot at its foot); a(d) gives its angle, + = forward. */
-  lever(parent, { x, y = 0, z = 0, len = 0.2, knob = 0x111111, r = 0.012, color = 0xd8d8d8, angle, ball = true, knobR }) {
+  /** A throttle or engine lever on a frame (pivot at its foot), leaning forward by gain x SIGNALS[signal]. */
+  lever(parent, { x, y = 0, z = 0, len = 0.2, knob = 0x111111, r = 0.012, color = 0xd8d8d8, signal, gain, ball = true, knobR }) {
     const piv = new THREE.Group();
     piv.position.set(x, y, z);
     piv.userData.noMerge = true;
@@ -204,9 +226,7 @@ export class Cockpit {
     cyl(piv, r, len, color, 0, len / 2, 0, 'y', CHROME, 10);
     if (ball) sphere(piv, knobR ?? r * 3, knob, 0, len, 0, GLOSS, 12);
     else rbox(piv, knobR ?? 0.08, 0.035, 0.05, 0.012, knob, 0, len - 0.01, 0, GLOSS);
-    this.move((d) => {
-      piv.rotation.x = -angle(d);
-    });
+    this.rig(piv, 'x', signal, -gain);
     return piv;
   }
 
@@ -227,10 +247,8 @@ export class Cockpit {
     head.add(arm);
     cyl(arm, 0.014, 0.2, 0xd0d0d0, 0, 0.1, 0, 'y', CHROME, 10);
     sphere(arm, 0.035, 0x151515, 0, 0.2, 0, GLOSS, 12);
-    this.move((d) => {
-      head.rotation.y = -(d.az[i] ?? 0) * DEG;
-      arm.rotation.x = -Math.abs(d.engine) * 0.7;
-    });
+    this.rig(head, 'y', `az${i}`, -DEG);
+    this.rig(arm, 'x', 'power', -0.7);
   }
 
   /** A helm chair on a pedestal (ships, tug) or a bucket bolster. */
@@ -252,11 +270,11 @@ export class Cockpit {
    * Call for the boat being driven only.
    */
   update(dt, env) {
-    if (!this.screens.length && !this.movers.length) return;
+    if (!this.screens.length && !this.rigs.length) return;
     this.t += dt;
     this.bridge = env.bridge;
     const d = this.sample(dt, env);
-    for (const m of this.movers) m(d, dt);
+    for (const r of this.rigs) r.node.rotation[r.axis] = r.gain * SIGNALS[r.signal](d);
 
     const day = Math.round(env.daylight * 20) / 20;
     if (day !== this.daylight) {
